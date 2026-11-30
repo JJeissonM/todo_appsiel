@@ -72,10 +72,37 @@ class TesoreriaController extends TransaccionController
 
     public function imprimir_cartera($concepto,$tipo,$fecha_vencimiento)
     {
+        $colegio = Colegio::where('empresa_id', Auth::user()->empresa_id)->first();
+        if (is_null($colegio)) {
+            return redirect()->back()->with('mensaje_error', 'La empresa no tiene un colegio configurado.');
+        }
+
+        $curso_id = trim((string)Input::get('curso_id', ''));
+        $periodo_lectivo_id = trim((string)Input::get('periodo_lectivo_id', ''));
+
+        if ($curso_id !== '' && !\App\Matriculas\Curso::where('id', (int)$curso_id)->where('id_colegio', $colegio->id)->exists()) {
+            $curso_id = '';
+        }
+
+        $periodo = null;
+        if ($periodo_lectivo_id !== '') {
+            $periodo = \App\Matriculas\PeriodoLectivo::where('id', (int)$periodo_lectivo_id)
+                ->where('id_colegio', $colegio->id)
+                ->first();
+            if (is_null($periodo)) {
+                $periodo_lectivo_id = '';
+            }
+        }
 
         switch ($tipo) {
             case 'mes':
-                $carteras = TesoPlanPagosEstudiante::get_cartera_estudiantes_curso( Input::get('curso_id'), $fecha_vencimiento, $concepto);
+                $carteras = TesoPlanPagosEstudiante::get_cartera_estudiantes_curso(
+                    $curso_id,
+                    $fecha_vencimiento,
+                    $concepto,
+                    $periodo_lectivo_id,
+                    $colegio->id
+                );
                 break;
             case 'estudiante':
                 # code...
@@ -86,12 +113,22 @@ class TesoreriaController extends TransaccionController
                 break;
         }
 
-        $colegio = Colegio::where('empresa_id',Auth::user()->empresa_id)->get();
-        $colegio = $colegio[0];
-
         $empresa = Empresa::find(Auth::user()->empresa_id);
+        $mostrar_anio_lectivo = $periodo_lectivo_id === '';
+        $periodo_lectivo_label = 'Todos';
+        if (!$mostrar_anio_lectivo) {
+            $periodo_lectivo_label = $periodo->descripcion;
+        }
 
-        $view =  View::make('tesoreria.pdf_cartera_2', compact('carteras','colegio','concepto','fecha_vencimiento','empresa'))->render();
+        $view = View::make('tesoreria.pdf_cartera_2', compact(
+            'carteras',
+            'colegio',
+            'concepto',
+            'fecha_vencimiento',
+            'empresa',
+            'mostrar_anio_lectivo',
+            'periodo_lectivo_label'
+        ))->render();
         $tam_hoja = 'Letter';
         $orientacion='portrait';
 

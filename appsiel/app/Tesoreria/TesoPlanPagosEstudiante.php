@@ -126,39 +126,50 @@ class TesoPlanPagosEstudiante extends Model
     }
 
 
-    public static function get_cartera_estudiantes_curso( $curso_id, $fecha_vencimiento, $concepto)
+    public static function get_cartera_estudiantes_curso($curso_id, $fecha_vencimiento, $concepto, $periodo_lectivo_id = '', $colegio_id = null)
     {
         $cadena="%-".$fecha_vencimiento."-%";
-
-        if ( $curso_id == '') 
-        {
-            $curso_id = '%%';
-        }
 
         $raw_nombre_completo = 'CONCAT(core_terceros.apellido1," ",core_terceros.apellido2," ",core_terceros.nombre1," ",core_terceros.otros_nombres) AS nombre_completo';
         if (config('matriculas.modo_visualizacion_nombre_completo_estudiante') == 'nombres_apellidos') {
             $raw_nombre_completo = 'CONCAT(core_terceros.nombre1," ",core_terceros.otros_nombres," ",core_terceros.apellido1," ",core_terceros.apellido2) AS nombre_completo';
         }
 
-        return TesoPlanPagosEstudiante::leftJoin('sga_estudiantes','sga_estudiantes.id','=','teso_cartera_estudiantes.id_estudiante')
+        $consulta = TesoPlanPagosEstudiante::leftJoin('sga_estudiantes','sga_estudiantes.id','=','teso_cartera_estudiantes.id_estudiante')
                         ->leftJoin('core_terceros', 'core_terceros.id', '=', 'sga_estudiantes.core_tercero_id')
-                        ->leftJoin('teso_libretas_pagos','teso_libretas_pagos.id_estudiante','=','sga_estudiantes.id')
+                        ->leftJoin('teso_libretas_pagos','teso_libretas_pagos.id','=','teso_cartera_estudiantes.id_libreta')
                         ->leftJoin('sga_matriculas','sga_matriculas.id','=','teso_libretas_pagos.matricula_id')
                         ->leftJoin('sga_cursos','sga_cursos.id','=','sga_matriculas.curso_id')
-                        ->where('sga_matriculas.curso_id', 'LIKE', $curso_id)
+                        ->leftJoin('sga_periodos_lectivos', 'sga_periodos_lectivos.id', '=', 'sga_matriculas.periodo_lectivo_id')
                         ->where('teso_cartera_estudiantes.fecha_vencimiento','LIKE', $cadena)
                         ->where('teso_cartera_estudiantes.inv_producto_id', '=', $concepto)
                         ->where('teso_cartera_estudiantes.estado','=','Vencida')
-                        ->where('teso_cartera_estudiantes.saldo_pendiente','<>',0)
+                        ->where('teso_cartera_estudiantes.saldo_pendiente','>',0);
+
+        if ($curso_id !== '') {
+            $consulta->where('sga_matriculas.curso_id', '=', (int)$curso_id);
+        }
+        if ($periodo_lectivo_id !== '') {
+            $consulta->where('sga_matriculas.periodo_lectivo_id', '=', (int)$periodo_lectivo_id);
+        }
+        if (!is_null($colegio_id)) {
+            $consulta->where('sga_matriculas.id_colegio', '=', (int)$colegio_id);
+        }
+
+        return $consulta
                         ->select(
                                     DB::raw( $raw_nombre_completo ),
                                     'core_terceros.numero_identificacion AS doc_identidad',
                                     'core_terceros.apellido1',
                                     'teso_cartera_estudiantes.valor_cartera',
                                     'teso_cartera_estudiantes.valor_pagado',
+                                    'teso_cartera_estudiantes.saldo_pendiente',
                                     'sga_matriculas.codigo AS codigo_matricula',
+                                    'sga_matriculas.periodo_lectivo_id',
+                                    'sga_periodos_lectivos.descripcion AS periodo_lectivo',
                                     'sga_cursos.descripcion AS nom_curso',
                                     'sga_cursos.codigo AS codigo_curso')
+                        ->orderBy('sga_periodos_lectivos.fecha_desde','ASC')
                         ->orderBy('sga_cursos.codigo','ASC')
                         ->orderBy('core_terceros.apellido1','ASC')
                         ->get();

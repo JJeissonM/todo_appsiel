@@ -28,7 +28,7 @@
         </tr>
         <tr>
             <td>Concepto: {{ strtoupper($concepto) }}</td>
-            <td>Mes: {{ nombre_mes($fecha_vencimiento) }}</td>
+            <td>Mes: {{ nombre_mes($fecha_vencimiento) }}<br>Año lectivo: {{ $periodo_lectivo_label }}</td>
         </tr>
     </table>
 
@@ -42,7 +42,14 @@
             ?>
             @foreach($carteras as $cartera)
                 <tr>
-                    <td> {{ $cartera->nombre_completo }} ({{ $cartera->codigo_matricula }}) </td>
+                    <td>
+                        @if($mostrar_anio_lectivo)
+                            {{ $cartera->nombre_completo }} - {{ $cartera->periodo_lectivo }}
+                            ({{ $cartera->codigo_matricula }} - {{ $cartera->periodo_lectivo }})
+                        @else
+                            {{ $cartera->nombre_completo }} ({{ $cartera->codigo_matricula }})
+                        @endif
+                    </td>
                     <td> {{ $cartera->nom_curso }} </td>
                     <td class="text-right">
                         {{ '$'.number_format($cartera->valor_cartera, 0, ',', '.') }}
@@ -52,7 +59,7 @@
                     </td>
                     <td class="text-right">
                         <?php
-                            $pendiente = $cartera->valor_cartera - $cartera->valor_pagado;
+                            $pendiente = $cartera->saldo_pendiente;
                         ?>
                         {{ '$'.number_format($pendiente, 0, ',', '.') }} 
                     </td>

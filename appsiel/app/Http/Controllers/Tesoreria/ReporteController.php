@@ -9,6 +9,7 @@ use App\Core\Acl;
 use App\Http\Controllers\Core\ConfiguracionController;
 use App\Matriculas\Matricula;
 use App\Matriculas\Curso;
+use App\Matriculas\PeriodoLectivo;
 
 use App\Core\Colegio;
 use App\Core\TipoDocApp;
@@ -220,27 +221,28 @@ class ReporteController extends TesoreriaController
     {
         $this->actualizar_estado_cartera();
 
-        $colegio = Colegio::where('empresa_id', Auth::user()->empresa_id)->get();
-        $curso_id = '';
-        $curso_lbl = 'Todos';
-        $cursos = Curso::where('id_colegio', $colegio[0]->id)->where('estado', 'Activo')->get();
-        if (Input::get('curso_id') !== null) {
-            $curso_id = Input::get('curso_id');
-            if (Input::get('curso_id') != '') {
-                $curso_lbl = Curso::find(Input::get('curso_id'))->descripcion;
-            }
+        $colegio = Colegio::where('empresa_id', Auth::user()->empresa_id)->first();
+        if (is_null($colegio)) {
+            return redirect()->back()->with('mensaje_error', 'La empresa no tiene un colegio configurado.');
         }
-        $vec2[''] = 'Todos';
-        foreach ($cursos as $opcion) {
-            $vec2[$opcion->id] = $opcion->descripcion;
+
+        $curso_id = trim((string)Input::get('curso_id', ''));
+        $periodo_lectivo_id = trim((string)Input::get('periodo_lectivo_id', ''));
+
+        $cursos = ['' => 'Todos'];
+        foreach (Curso::where('id_colegio', $colegio->id)->where('estado', 'Activo')->orderBy('descripcion')->get() as $opcion) {
+            $cursos[$opcion->id] = $opcion->descripcion;
         }
-        $cursos = $vec2;
+        if ($curso_id !== '' && !array_key_exists($curso_id, $cursos)) {
+            $curso_id = '';
+        }
 
-
-        if (Input::get('curso_id') == '') {
-            $curso_id = '%%';
-        } else {
-            $curso_id = Input::get('curso_id');
+        $periodos_lectivos = ['' => 'Todos'];
+        foreach (PeriodoLectivo::where('id_colegio', $colegio->id)->orderBy('fecha_desde', 'DESC')->get() as $opcion) {
+            $periodos_lectivos[$opcion->id] = $opcion->descripcion;
+        }
+        if ($periodo_lectivo_id !== '' && !array_key_exists($periodo_lectivo_id, $periodos_lectivos)) {
+            $periodo_lectivo_id = '';
         }
 
 
@@ -250,30 +252,13 @@ class ReporteController extends TesoreriaController
         $stocksTable1->addStringColumn('Meses')
             ->addNumberColumn('Valor');
 
-        // ObtenciÃƒÂ³n de datos
+        // Obtención de datos. La consulta se hace una sola vez por concepto y
+        // usa la libreta exacta para no duplicar cartera de estudiantes que
+        // tienen matrículas en más de un año lectivo.
         $concepto = config('matriculas.inv_producto_id_default_matricula');
-        $num_mes = "01";
-        $cartera_matriculas = array();
-        for ($i = 0; $i < 12; $i++) {
-            if (strlen($num_mes) == 1) {
-                $num_mes = "0" . $num_mes;
-            }
-            $cadena = "%-" . $num_mes . "-%";
-            $cartera_matriculas[$num_mes] = TesoPlanPagosEstudiante::leftJoin('teso_libretas_pagos','teso_libretas_pagos.id_estudiante','=','teso_cartera_estudiantes.id_estudiante')
-                ->leftJoin('sga_matriculas','sga_matriculas.id','=','teso_libretas_pagos.matricula_id')
-                ->where('curso_id', 'LIKE', $curso_id)
-                ->where('teso_cartera_estudiantes.fecha_vencimiento', 'LIKE', $cadena)
-                ->where('teso_cartera_estudiantes.inv_producto_id', '=', $concepto)
-                ->where('teso_cartera_estudiantes.estado', '=', 'Vencida')
-                ->sum('teso_cartera_estudiantes.saldo_pendiente');
-
-            // Agregar campo a la torta
-            $stocksTable1->addRow([ConfiguracionController::nombre_mes($num_mes), (float) $cartera_matriculas[$num_mes]]);
-
-            $num_mes++;
-            if ($num_mes >= 13) {
-                $num_mes = '01';
-            }
+        $cartera_matriculas = $this->carteraVencidaPorMes($colegio->id, $curso_id, $periodo_lectivo_id, $concepto);
+        foreach ($cartera_matriculas as $num_mes => $valor) {
+            $stocksTable1->addRow([ConfiguracionController::nombre_mes($num_mes), (float)$valor]);
         }
 
         $chart1 = LavachartsFacade::PieChart('torta_matriculas', $stocksTable1, [
@@ -290,28 +275,9 @@ class ReporteController extends TesoreriaController
 
         // ObtenciÃƒÂ³n de datos
         $concepto = config('matriculas.inv_producto_id_default_pension');
-        $num_mes = "01";
-        $cartera_pensiones = array();
-        for ($i = 0; $i < 12; $i++) {
-            if (strlen($num_mes) == 1) {
-                $num_mes = "0" . $num_mes;
-            }
-            $cadena = "%-" . $num_mes . "-%";
-            $cartera_pensiones[$num_mes] = TesoPlanPagosEstudiante::leftJoin('teso_libretas_pagos','teso_libretas_pagos.id_estudiante','=','teso_cartera_estudiantes.id_estudiante')
-                ->leftJoin('sga_matriculas','sga_matriculas.id','=','teso_libretas_pagos.matricula_id')
-                ->where('curso_id', 'LIKE', $curso_id)
-                ->where('teso_cartera_estudiantes.fecha_vencimiento', 'LIKE', $cadena)
-                ->where('teso_cartera_estudiantes.inv_producto_id', '=', $concepto)
-                ->where('teso_cartera_estudiantes.estado', '=', 'Vencida')
-                ->sum('teso_cartera_estudiantes.saldo_pendiente');
-
-            // Agregar campo a la torta
-            $stocksTable->addRow([ConfiguracionController::nombre_mes($num_mes), (float) $cartera_pensiones[$num_mes]]);
-
-            $num_mes++;
-            if ($num_mes >= 13) {
-                $num_mes = '01';
-            }
+        $cartera_pensiones = $this->carteraVencidaPorMes($colegio->id, $curso_id, $periodo_lectivo_id, $concepto);
+        foreach ($cartera_pensiones as $num_mes => $valor) {
+            $stocksTable->addRow([ConfiguracionController::nombre_mes($num_mes), (float)$valor]);
         }
 
         $chart = LavachartsFacade::PieChart('torta_pensiones', $stocksTable, [
@@ -325,7 +291,55 @@ class ReporteController extends TesoreriaController
             ['url' => 'NO', 'etiqueta' => 'Tesoreria']
         ];
 
-        return view('tesoreria.cartera_vencida_estudiantes', compact('cartera_pensiones', 'cartera_matriculas', 'miga_pan', 'cursos', 'curso_id'));
+        $total_matriculas = array_sum($cartera_matriculas);
+        $total_pensiones = array_sum($cartera_pensiones);
+        $total_general = $total_matriculas + $total_pensiones;
+
+        return view('tesoreria.cartera_vencida_estudiantes', compact(
+            'cartera_pensiones',
+            'cartera_matriculas',
+            'total_matriculas',
+            'total_pensiones',
+            'total_general',
+            'miga_pan',
+            'cursos',
+            'curso_id',
+            'periodos_lectivos',
+            'periodo_lectivo_id'
+        ));
+    }
+
+    protected function carteraVencidaPorMes($colegio_id, $curso_id, $periodo_lectivo_id, $concepto)
+    {
+        $expresion_mes = "DATE_FORMAT(teso_cartera_estudiantes.fecha_vencimiento, '%m')";
+        $consulta = TesoPlanPagosEstudiante::join('teso_libretas_pagos', 'teso_libretas_pagos.id', '=', 'teso_cartera_estudiantes.id_libreta')
+            ->join('sga_matriculas', 'sga_matriculas.id', '=', 'teso_libretas_pagos.matricula_id')
+            ->where('sga_matriculas.id_colegio', (int)$colegio_id)
+            ->where('teso_cartera_estudiantes.inv_producto_id', '=', $concepto)
+            ->where('teso_cartera_estudiantes.estado', '=', 'Vencida')
+            ->where('teso_cartera_estudiantes.saldo_pendiente', '>', 0);
+
+        if ($curso_id !== '') {
+            $consulta->where('sga_matriculas.curso_id', '=', (int)$curso_id);
+        }
+        if ($periodo_lectivo_id !== '') {
+            $consulta->where('sga_matriculas.periodo_lectivo_id', '=', (int)$periodo_lectivo_id);
+        }
+
+        $registros = $consulta
+            ->select(DB::raw($expresion_mes . ' AS mes'), DB::raw('SUM(teso_cartera_estudiantes.saldo_pendiente) AS total'))
+            ->groupBy(DB::raw($expresion_mes))
+            ->get();
+
+        $totales = [];
+        for ($mes = 1; $mes <= 12; $mes++) {
+            $totales[str_pad($mes, 2, '0', STR_PAD_LEFT)] = 0;
+        }
+        foreach ($registros as $registro) {
+            $totales[$registro->mes] = (float)$registro->total;
+        }
+
+        return $totales;
     }
 
     /*

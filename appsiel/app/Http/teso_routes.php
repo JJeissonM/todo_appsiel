@@ -25,7 +25,9 @@ Route::resource('teso_libreta_pagos','Tesoreria\LibretaPagoController');
 /* ---------------------------------- */
 
 
-Route::get('/tesoreria/imprimir_cartera/{concepto}/{tipo}/{id}','Tesoreria\TesoreriaController@imprimir_cartera');
+// El último parámetro no puede llamarse {id}: el middleware lo interpretaría
+// como ID de aplicación y negaría incorrectamente el permiso de impresión.
+Route::get('/tesoreria/imprimir_cartera/{concepto}/{tipo}/{fecha_vencimiento}','Tesoreria\TesoreriaController@imprimir_cartera');
 
 Route::get('tesoreria/get_cajas_cuentas_bancarias/{empresa_id}','Tesoreria\TesoreriaController@get_cajas_cuentas_bancarias');
 Route::get('tesoreria/get_cajas/{empresa_id}','Tesoreria\TesoreriaController@get_cajas');

@@ -20,12 +20,28 @@
 					<br><br>
 
 					<div class="row" style="padding:5px;">
-						{{ Form::bsSelect( 'curso_id', $curso_id, 'Curso',$cursos, [ ] ) }}
+						{{ Form::bsSelect('periodo_lectivo_id', $periodo_lectivo_id, 'Año lectivo', $periodos_lectivos, []) }}
+			        </div>
+
+					<div class="row" style="padding:5px;">
+						{{ Form::bsSelect('curso_id', $curso_id, 'Curso', $cursos, []) }}
 			        </div>
 
 					<div class="row" style="padding:5px; text-align: center;">
-						<a href="{{ url('tesoreria/cartera_vencida_estudiantes?id='.Input::get('id').'&curso_id='.Input::get('curso_id')) }}" class="btn btn-info btn-bg" id="btn_actualizar">Actualizar</a>
+						<a href="#" class="btn btn-info btn-bg" id="btn_actualizar">Actualizar</a>
 			        </div>
+				</div>
+			</div>
+
+			<div class="row" style="margin-top: 15px; margin-bottom: 15px;">
+				<div class="col-md-4">
+					<div class="well text-center"><b>Total matrículas</b><br><span style="font-size:20px;">${{ number_format($total_matriculas, 0, ',', '.') }}</span></div>
+				</div>
+				<div class="col-md-4">
+					<div class="well text-center"><b>Total pensiones</b><br><span style="font-size:20px;">${{ number_format($total_pensiones, 0, ',', '.') }}</span></div>
+				</div>
+				<div class="col-md-4">
+					<div class="well text-center"><b>Total general</b><br><span style="font-size:20px;">${{ number_format($total_general, 0, ',', '.') }}</span></div>
 				</div>
 			</div>
 
@@ -40,30 +56,27 @@
 							{{ Form::bsTableHeader(['Mes','Valor','Acción']) }}
 							<tbody>
 								
-									<?php
-									$num_mes="01";
-									for($i=0;$i<12;$i++){
-							            if (strlen($num_mes)==1) {
-							                $num_mes="0".$num_mes;
-							            }
-							            $url='tesoreria/imprimir_cartera/'.config('matriculas.inv_producto_id_default_matricula').'/mes/'.$num_mes.'?curso_id='.Input::get('curso_id');
+									<?php foreach ($cartera_matriculas as $num_mes => $valor) {
+										$query = http_build_query([
+											'id' => Input::get('id'),
+											'id_modelo' => Input::get('id_modelo', 0),
+											'curso_id' => $curso_id,
+											'periodo_lectivo_id' => $periodo_lectivo_id
+										]);
+							            $url = 'tesoreria/imprimir_cartera/'.config('matriculas.inv_producto_id_default_matricula').'/mes/'.$num_mes.'?'.$query;
 							            echo "<tr>
 							            <td>".ConfiguracionController::nombre_mes($num_mes)."</td>
-							             <td class='text-right'>$".number_format($cartera_matriculas[$num_mes], 0, ',', '.')."</td>";
-							             if($cartera_matriculas[$num_mes]>0){
+							             <td class='text-right'>$".number_format($valor, 0, ',', '.')."</td>";
+							             if($valor > 0){
 							             	echo "<td><a class='btn btn-info btn-xs btn-detail' href='".url($url)."'><i class='fa fa-btn fa-print'></i>&nbsp;Imprimir cartera</a></td></tr>";
 							             }else{
 							             	echo "<td>&nbsp;</td></tr>";
 							             }
-							             
-							            $num_mes++;
-							            if($num_mes>=13){
-							                $num_mes='01';
-							            }
-							        }
-							        ?>
-								
+							        } ?>
 							</tbody>
+							<tfoot>
+								<tr><th>Total</th><th class="text-right">${{ number_format($total_matriculas, 0, ',', '.') }}</th><th>&nbsp;</th></tr>
+							</tfoot>
 						</table>
 					</div>
 				</div>
@@ -78,30 +91,27 @@
 							{{ Form::bsTableHeader(['Mes','Valor','Acción']) }}
 							<tbody>
 								
-									<?php
-									$num_mes="01";
-									for($i=0;$i<12;$i++){
-							            if (strlen($num_mes)==1) {
-							                $num_mes="0".$num_mes;
-							            }
-							            $url='tesoreria/imprimir_cartera/'.config('matriculas.inv_producto_id_default_pension').'/mes/'.$num_mes.'?curso_id='.Input::get('curso_id');
+									<?php foreach ($cartera_pensiones as $num_mes => $valor) {
+										$query = http_build_query([
+											'id' => Input::get('id'),
+											'id_modelo' => Input::get('id_modelo', 0),
+											'curso_id' => $curso_id,
+											'periodo_lectivo_id' => $periodo_lectivo_id
+										]);
+							            $url = 'tesoreria/imprimir_cartera/'.config('matriculas.inv_producto_id_default_pension').'/mes/'.$num_mes.'?'.$query;
 							            echo "<tr>
 							            <td>".ConfiguracionController::nombre_mes($num_mes)."</td>
-							             <td class='text-right'>$".number_format($cartera_pensiones[$num_mes], 0, ',', '.')."</td>";
-							             if($cartera_pensiones[$num_mes]>0){
+							             <td class='text-right'>$".number_format($valor, 0, ',', '.')."</td>";
+							             if($valor > 0){
 							             	echo "<td><a class='btn btn-info btn-xs btn-detail' href='".url($url)."'><i class='fa fa-btn fa-print'></i>&nbsp;Imprimir cartera</a></td></tr>";
 							             }else{
 							             	echo "<td>&nbsp;</td></tr>";
 							             }
-
-							            $num_mes++;
-							            if($num_mes>=13){
-							                $num_mes='01';
-							            }
-							        }
-							        ?>
-								
+							        } ?>
 							</tbody>
+							<tfoot>
+								<tr><th>Total</th><th class="text-right">${{ number_format($total_pensiones, 0, ',', '.') }}</th><th>&nbsp;</th></tr>
+							</tfoot>
 						</table>
 					</div>
 				</div>
@@ -116,11 +126,18 @@
 
 			var id = getParameterByName('id');
 
-			$('#curso_id').on('change',function()
+			function actualizar_url_filtros()
 			{
 				var url = '<?php echo url('/tesoreria/cartera_vencida_estudiantes'); ?>';
-				$('#btn_actualizar').attr('href', url + '?id='+id+'&curso_id='+$('#curso_id').val() );
-			});
+				var idModelo = getParameterByName('id_modelo');
+				$('#btn_actualizar').attr('href', url + '?id=' + encodeURIComponent(id)
+					+ '&id_modelo=' + encodeURIComponent(idModelo)
+					+ '&periodo_lectivo_id=' + encodeURIComponent($('#periodo_lectivo_id').val())
+					+ '&curso_id=' + encodeURIComponent($('#curso_id').val()));
+			}
+
+			$('#periodo_lectivo_id, #curso_id').on('change', actualizar_url_filtros);
+			actualizar_url_filtros();
 
 			function getParameterByName(name) {
 			    name = name.replace(/[\[]/, "\\[").replace(/[\]]/, "\\]");
