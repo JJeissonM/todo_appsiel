@@ -17,10 +17,10 @@
     <!-- COLUMNA IZQUIERDA: Proceso de contabilización -->
     <div class="col-sm-6">
 		<?php
-			$documentos_penmdientes = App\Nomina\NomDocEncabezado::opciones_campo_select_contabilizacion();
+			$documentos_pendientes = App\Nomina\NomDocEncabezado::opciones_campo_select_contabilizacion();
 		?>
 
-		@if( array_shift($documentos_penmdientes) == "" )
+		@if( count($documentos_pendientes) <= 1 )
 			<div class="alert alert-info">
 				No hay documentos de nómina pendientes por contabilizar.
 			</div>
@@ -28,7 +28,7 @@
 			<div class="row" style="padding:5px;">
 				<label class="control-label col-sm-12"> <b> *Documento de liquidación: </b> </label>
 				<div class="col-sm-12">
-					{{ Form::select( 'nom_doc_encabezado_id', $documentos_penmdientes,null, [ 'id' => 'nom_doc_encabezado_id', 'required' => 'required' ]) }}
+					{{ Form::select( 'nom_doc_encabezado_id', $documentos_pendientes,null, [ 'id' => 'nom_doc_encabezado_id', 'required' => 'required' ]) }}
 				</div>
 			</div>
 

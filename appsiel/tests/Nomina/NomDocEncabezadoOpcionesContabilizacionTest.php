@@ -144,4 +144,13 @@ class NomDocEncabezadoOpcionesContabilizacionTest extends TestCase
         $this->assertArrayHasKey(50, $opciones);
         $this->assertSame('NM 81 - NÓMINA AGOSTO', $opciones[50]);
     }
+
+    /** @test */
+    public function la_vista_no_confunde_la_opcion_vacia_con_ausencia_de_documentos()
+    {
+        $vista = file_get_contents(resource_path('views/nomina/procesos/contabilizar_documento_nomina.blade.php'));
+
+        $this->assertContains('count($documentos_pendientes) <= 1', $vista);
+        $this->assertNotContains('array_shift($documentos_pendientes)', $vista);
+    }
 }
