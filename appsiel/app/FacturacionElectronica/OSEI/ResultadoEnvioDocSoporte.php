@@ -91,7 +91,7 @@ class ResultadoEnvioDocSoporte
                 // ✅ Aceptado por la DIAN
                 $mensaje->tipo = 'flash_message';
                 $mensaje->contenido = '<h3><i class="fa fa-check"></i> Documento enviado correctamente hacia la DIAN</h3>';
-                $mensaje->contenido .= "Código: " . $resultado["status_code"] . "</br>Consecutivo:  " . $resultado["xml_file_name"] . "</br>CUFE:  " . $resultado["xml_document_key"] . "</br>Fecha de Respuesta:  " . $resultado["createdDate"] . "</br>Reglas de validación DIAN:  " . $resultado["reglasNotificacionDIAN"] . "</br>Resultado:  " . $resultado["status_description"];
+                $mensaje->contenido .= "Código: " . $resultado["status_code"] . "</br>Consecutivo:  " . $resultado["xml_file_name"] . "</br>Fecha de Respuesta:  " . $resultado["createdDate"] . "</br>Reglas de validación DIAN:  " . $resultado["reglasNotificacionDIAN"] . "</br>Resultado:  " . $resultado["status_description"];
                 break;
 
             default:
