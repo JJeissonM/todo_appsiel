@@ -83,7 +83,12 @@
 @endsection
 
 @section('documento_vista')
-	@include('compras.incluir.documento_vista')
+	<?php $nota_valor = App\FacturacionElectronica\NotaAjusteDocSoporte::find($doc_encabezado->id); ?>
+	@if($nota_valor && (int)$nota_valor->nota_ajuste_concepto >= 3)
+		@include('compras.notas_ajuste_doc_soporte.lineas_valor')
+	@else
+		@include('compras.incluir.documento_vista')
+	@endif
 @endsection
 
 @section('registros_otros_documentos')
