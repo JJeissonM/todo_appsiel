@@ -241,6 +241,10 @@ class NotaCreditoController extends TransaccionController
             $registrar_derivados();
         }
 
+        (new \App\FacturacionElectronica\Services\CreditNoteLimitService())->validate(
+            VtasDocEncabezado::findOrFail($factura->id), $encabezado_nota_credito
+        );
+
         return [$encabezado_nota_credito, $factura];
         });
 
@@ -258,6 +262,15 @@ class NotaCreditoController extends TransaccionController
     public function enviar_nota_credito_electronica( $id, $factura_doc_encabezado )
     {
         $encabezado_nota_credito = Factura::find( $id );
+
+        try {
+            (new \App\FacturacionElectronica\Services\CreditNoteLimitService())->validate(
+                VtasDocEncabezado::find($factura_doc_encabezado->id), $encabezado_nota_credito
+            );
+        } catch (\InvalidArgumentException $error) {
+            return (object)['tipo' => 'mensaje_error', 'contenido' => $error->getMessage()];
+        }
+
 
         $error_message = $this->validar_resolucion_y_tercero($encabezado_nota_credito);
         if ($error_message != '') {
