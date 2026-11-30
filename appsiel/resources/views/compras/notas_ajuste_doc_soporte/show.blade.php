@@ -41,7 +41,11 @@
 		Sin documento soporte relacionado
 	@endif
 	<br/>
-	<b>Concepto: </b> {{ $doc_encabezado->nota_ajuste_concepto }} - {{ isset(App\FacturacionElectronica\NotaAjusteDocSoporte::CONCEPTOS[$doc_encabezado->nota_ajuste_concepto]) ? App\FacturacionElectronica\NotaAjusteDocSoporte::CONCEPTOS[$doc_encabezado->nota_ajuste_concepto] : '' }}
+	<?php
+		// get_registro_impresion no trae nota_ajuste_concepto: se lee de la nota.
+		$nota_ajuste = App\FacturacionElectronica\NotaAjusteDocSoporte::find($doc_encabezado->id);
+	?>
+	<b>Concepto: </b> {{ $nota_ajuste ? $nota_ajuste->nota_ajuste_concepto . ' - ' . $nota_ajuste->concepto_descripcion() : '' }}
 @endsection
 
 @section('filas_adicionales_encabezado')

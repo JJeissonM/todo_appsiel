@@ -43,7 +43,8 @@ class DocSoporteController extends TransaccionController
     {
         $nota = NotaAjusteDocSoporte::find( $id );
 
-        $url_nota = 'compras_notas_ajuste_doc_soporte/' . $nota->id . '?id=' . Input::get('id') .'&id_modelo='. Input::get('id_modelo') .'&id_transaccion='. Input::get('id_transaccion');
+        // Directo al show: pasar por compras_notas_ajuste_doc_soporte/{id} redirige otra vez y se pierde el mensaje.
+        $url_nota = 'compras/' . $nota->id . '?id=' . Input::get('id') .'&id_modelo='. Input::get('id_modelo') .'&id_transaccion='. Input::get('id_transaccion') . '&vista=compras.notas_ajuste_doc_soporte.show';
 
         if ( $nota->estado == 'Anulado' || $nota->enviado_electronicamente() )
         {
