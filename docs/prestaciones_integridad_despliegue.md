@@ -133,3 +133,12 @@ La vista muestra los acumulados negativos de vacaciones en amarillo, con observa
 Subir el controlador de consolidados, el servicio contable y la vista modificados. No requiere migración ni cambios en datos de producción. Se verifica en pruebas aisladas el caso -$840.278 más $109.375 igual a -$730.903, su causación contable y arrastre a julio, un pago anticipado mayor al saldo causado, conservación de mayo y nómina, rechazo de provisión mensual negativa y mantenimiento del bloqueo para acumulados negativos de otras prestaciones.
 
 Validación de este ajuste: **102 pruebas, 2.447 aserciones** correctas con base aislada, comprobación de sintaxis PHP y `git diff --check`. No se ejecutaron acciones en producción.
+
+
+## Resumen de la previsualización contable
+
+Provisiones y PILA muestran una tabla resumen antes del detalle de registros: prestación o tipo de aporte, débito y crédito, más total general. La vista compartida `resumen_contabilizacion_mensual.blade.php` agrupa las mismas partidas del detalle, incluyendo las reversiones con sus débitos y créditos efectivos. Son totales de partidas contables, no provisiones netas ni valores totales liquidados de PILA.
+
+Cuando hay errores, el resumen conserva los importes de la previsualización, identifica los conceptos afectados y muestra cuántas líneas tienen error. La nota aclara que se debe corregir el lote antes de contabilizar. No se modificaron cálculos ni persistencia. Subir conjuntamente la vista compartida nueva y las dos vistas de resultados modificadas.
+
+Validación de las vistas: **3 pruebas, 41 aserciones**. Se renderizaron ambos resultados y se verificaron agrupación, reversiones, coincidencia de totales con el detalle, ubicación del resumen, errores, escape HTML, lote vacío y conservación de los formularios separados. Sin despliegue ni acciones en producción.

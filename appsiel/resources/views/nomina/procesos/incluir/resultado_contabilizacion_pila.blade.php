@@ -30,7 +30,7 @@
 		        <td colspan="3">
 		            <span style="color:red;">
 		            	<b>Nota: </b>
-		            	Las líneas sombreadas de rojo no serán contabilizadas.
+				Corrija las líneas sombreadas de rojo antes de contabilizar. El proceso completo se detendrá si hay errores.
 		         	</span>
 		            <br>
 		            <span class="text-info">
@@ -50,6 +50,8 @@
 			  <strong>Previsualización.</strong>
 			</div>
 		@endif
+
+		@include('nomina.procesos.incluir.resumen_contabilizacion_mensual', ['titulo_resumen' => 'Resumen por tipo de aporte', 'etiqueta_concepto_resumen' => 'Tipo de aporte'])
 
 		<table class="table table-striped">
 			<thead>
