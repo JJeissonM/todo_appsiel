@@ -25,6 +25,15 @@ class ConsolidadoPrestacionesSociales extends Model
 		return $this->belongsTo(NomContrato::class, 'nom_contrato_id');
 	}
 
+    public function scopeDeEmpresa($query, $empresaId)
+    {
+        return $query->whereIn('nom_contrato_id', function ($contratos) use ($empresaId) {
+            $contratos->select('nom_contratos.id')->from('nom_contratos')
+                ->join('core_terceros', 'core_terceros.id', '=', 'nom_contratos.core_tercero_id')
+                ->where('core_terceros.core_empresa_id', (int)$empresaId);
+        });
+    }
+
 	public function get_descripcion_prestacion()
 	{
 		switch ( $this->tipo_prestacion )

@@ -28,7 +28,7 @@
 		{{ Form::open(['url'=>'nom_contabilizar_provision_nomina','id'=>'formulario_inicial','files' => true]) }}
 			<div class="row" style="padding:5px;">
 				<label class="control-label col-sm-4" >
-					<span data-toggle="tooltip" title="Escoger día 30 del mes. Para febrero, escoger siempre día 28."> <i class="fa fa-question-circle"></i></span>
+					<span data-toggle="tooltip" title="Escoger día 30 del mes. También se acepta el último día calendario del mes."> <i class="fa fa-question-circle"></i></span>
 					<b> *Fecha fin de MES: </b> 
 				</label>
 
@@ -118,7 +118,10 @@
 
         			$("#div_resultado").html( respuesta );
         			$("#div_resultado").fadeIn( 1000 );
-			    });
+                }).fail(function () {
+                    $('#div_cargando, #div_spin').hide();
+                    $('#div_resultado').text('No se completó la solicitud. Consulte el estado del período antes de reintentar.').show();
+                });
 		    });
 
 			$("#btn_retirar").on('click',function(event){
@@ -137,11 +140,11 @@
 
 				$.ajax({
 				    url: url,
-				    type: "get",
+				    type: "post",
+                    data: { _token: $('#formulario_inicial input[name="_token"]').val() },
 				    dataType: "html",
 				    cache: false,
-				    contentType: false,
-				    processData: false
+				    processData: true
 				})
 			    .done(function( respuesta ){
 			        $('#div_cargando').hide();
@@ -149,7 +152,10 @@
 
         			$("#div_resultado").html( respuesta );
         			$("#div_resultado").fadeIn( 1000 );
-			    });
+                }).fail(function () {
+                    $('#div_cargando, #div_spin').hide();
+                    $('#div_resultado').text('No se completó la solicitud. Consulte el estado del período antes de reintentar.').show();
+                });
 		    });
 
 		});

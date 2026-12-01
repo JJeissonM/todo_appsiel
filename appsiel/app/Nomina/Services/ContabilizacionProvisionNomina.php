@@ -3,6 +3,9 @@
 namespace App\Nomina\Services;
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use App\Core\TipoDocApp;
+use App\Contabilidad\ContabDocRegistro;
 
 use App\Contabilidad\ContabMovimiento;
 use App\Contabilidad\ContabDocEncabezado;
@@ -28,7 +31,7 @@ class ContabilizacionProvisionNomina
 
 	public function __construct( $fecha_final_promedios, $core_tipo_doc_app_id )
 	{
-		$this->fecha_final_promedios = $fecha_final_promedios;
+		$this->fecha_final_promedios = $fecha_final_promedios ? PeriodoPrestaciones::cierre($fecha_final_promedios) : null;
 		$this->core_tipo_transaccion_id = 9;
 		$this->core_tipo_doc_app_id = $core_tipo_doc_app_id;
 	}
@@ -37,9 +40,8 @@ class ContabilizacionProvisionNomina
 	public function set_movimiento_contabilizar()
 	{
 
-		$registros_consolidados = ConsolidadoPrestacionesSociales::where( 'fecha_fin_mes', $this->fecha_final_promedios )
-												->where( 'estado', 'Activo' )
-												->get();
+		$registros_consolidados = $this->consolidados_del_mes($this->fecha_final_promedios)
+            ->where('estado', 'Activo')->with('contrato.tercero')->get();
 
 		$this->valor_debito_total = 0;
 		$this->valor_credito_total = 0;
@@ -55,7 +57,7 @@ class ContabilizacionProvisionNomina
 			
 			if ( is_null( $parametros_prestacion) )
 			{
-				$parametros_prestacion = (object)[ 'id' => 0, 'cuenta_contable' => null, 'tipo_causacion' => null, 'tercero_movimiento' => null, 'tercero' => null, 'tipo_movimiento' => null, 'concepto' => null ];
+				$parametros_prestacion = (object)[ 'id' => 0, 'cuenta_debito' => null, 'cuenta_credito' => null, 'cuenta_contable' => null, 'tipo_causacion' => null, 'tercero_movimiento' => null, 'tercero' => null, 'tipo_movimiento' => null, 'concepto' => null ];
 			}
 
 			$cuenta_contable_db = null;
@@ -71,7 +73,11 @@ class ContabilizacionProvisionNomina
 			}
 
 			// REG. DEBITO
-			$valor_debito = $linea_registro->valor_consolidado_mes;
+			$valor_debito = round($linea_registro->valor_consolidado_mes, 0);
+            if ((float)$linea_registro->valor_consolidado_mes < 0) {
+                throw new \RuntimeException('La provisión mensual del consolidado #' . $linea_registro->id . ' es negativa.');
+            }
+            if ($valor_debito == 0) { continue; }
 			$registro_equivalencia_contable = (object)[
 									'es_contrapartida' => 0,
 									'error' => 0,
@@ -98,7 +104,7 @@ class ContabilizacionProvisionNomina
 			$this->movimiento_contabilizar->push( $registro_equivalencia_contable );
 
 			// REG. CREDITO
-			$valor_credito = $linea_registro->valor_consolidado_mes;
+			$valor_credito = $valor_debito;
 			$registro_equivalencia_contable = (object)[
 									'es_contrapartida' => 0,
 									'error' => 0,
@@ -151,7 +157,7 @@ class ContabilizacionProvisionNomina
 										'error' => $observacion->error,
 										'tipo_causacion' => $movimiento->tipo_transaccion,
 										'cuenta_contable' => $cuenta_contable,
-										'tercero_movimiento' => $movimiento->tercero->numero_identificacion . ' ' . $movimiento->tercero->descripcion,
+										'tercero_movimiento' => is_null($movimiento->tercero) ? 'Tercero inexistente' : $movimiento->tercero->numero_identificacion . ' ' . $movimiento->tercero->descripcion,
 										'concepto' => $concepto,
 										'valor_debito' => $movimiento->valor_debito,
 										'valor_credito' => $movimiento->valor_credito,
@@ -201,87 +207,234 @@ class ContabilizacionProvisionNomina
 			$descripcion .= '<br>No hay registros de valores Débito o Crédito.'; 
 		}
 
+        if ($linea_movimiento_contab->valor_debito < 0 || $linea_movimiento_contab->valor_credito < 0) {
+            $error = 1;
+            $descripcion .= '<br>La provisión mensual no puede ser negativa.';
+        }
+        if ($linea_movimiento_contab->cuenta_contable &&
+            ((int)$linea_movimiento_contab->cuenta_contable->core_empresa_id !== PeriodoPrestaciones::empresa()
+             || $linea_movimiento_contab->cuenta_contable->estado !== 'Activo')) {
+            $error = 1;
+            $descripcion .= '<br>La cuenta debe estar activa y pertenecer a la empresa.';
+        }
+
 		return (object)[ 'error' => $error, 'descripcion' => $descripcion ];
 	}
 
-	public function crear_encabezado_documento_contable( $consecutivo )
-	{
-		$movimiento_contabilizar = $this->movimiento_contabilizar;
 
-		$datos_encabezado_doc = $movimiento_contabilizar->first();
+    protected function consolidados_del_mes($fecha)
+    {
+        return ConsolidadoPrestacionesSociales::whereBetween('fecha_fin_mes', PeriodoPrestaciones::limites($fecha))
+            ->deEmpresa(PeriodoPrestaciones::empresa());
+    }
 
-		$datos_encabezado_doc->core_tercero_id = (int)config('contabilidad.tercero_default_cierre_ejercicio');
-
-		$datos_encabezado_doc->descripcion = 'Provisión de prestaciones sociales.';
-		$datos_encabezado_doc->consecutivo = $consecutivo;
-
-		$datos_encabezado_doc->proceso_contabilizado = 'provision_prestaciones_sociales';
-
-		$datos_encabezado_doc = json_decode( json_encode( $datos_encabezado_doc ) , true);
-
-		// Se registra el proceso de contabilización
-		ContabilizacionProceso::create( $datos_encabezado_doc );
-
-		return ContabDocEncabezado::create( $datos_encabezado_doc );
-	}
-
-	public function almacenar_movimiento_contable( $consecutivo )
-	{
-		$movimiento_contabilizar = $this->movimiento_contabilizar;
-		$datos = [];
-		foreach ($movimiento_contabilizar as $movimiento )
-		{
-			if ( $movimiento->error )
-			{
-				continue;
-			}
-
-        	$datos['core_tipo_transaccion_id'] = $movimiento->core_tipo_transaccion_id;
-        	$datos['core_tipo_doc_app_id'] = $movimiento->core_tipo_doc_app_id;
-        	$datos['consecutivo'] = $consecutivo;
-        	$datos['core_empresa_id'] = $movimiento->core_empresa_id;
-        	$datos['core_tercero_id'] = $movimiento->tercero->id;
-        	$datos['fecha'] = $movimiento->fecha;
-        	$datos['fecha_vencimiento'] = $movimiento->fecha;
-
-        	$datos['contab_cuenta_id'] = $movimiento->cuenta_contable->id;
-        	$datos['detalle_operacion'] = 'Causación provisión de nómina del mes.';
-        	$datos['tipo_transaccion'] = $movimiento->tipo_transaccion;
-
-        	$datos['valor_debito'] = $movimiento->valor_debito;
-        	$datos['valor_credito'] = $movimiento->valor_credito * -1;
-        	$datos['valor_saldo'] = $movimiento->valor_debito - $movimiento->valor_credito;
-
-            $datos['creado_por'] = $movimiento->creado_por;
-            $datos['estado'] = 'Activo';
-
-			ContabMovimiento::create( $datos );
-
-			$movimiento->registro_consolidado_prestacion->estado = 'Contabilizado';
-			$movimiento->registro_consolidado_prestacion->save();
-			
-			// Generar CxP
-            if ( $movimiento->tipo_transaccion == 'crear_cxp' )
-            {
-            	$datos['valor_documento'] = $movimiento->valor_credito;
-                $datos['valor_pagado'] = 0;
-                $datos['saldo_pendiente'] = $movimiento->valor_credito;
-                $datos['estado'] = 'Pendiente';
-                $datos['detalle'] = isset($movimiento->detalle) ? $movimiento->detalle : $movimiento->concepto;
-                CxpMovimiento::create( $datos );
+    protected function validar_movimiento()
+    {
+        if (!$this->movimiento_contabilizar || !$this->movimiento_contabilizar->count()) {
+            $filas = $this->consolidados_del_mes($this->fecha_final_promedios)->where('estado', 'Activo')->get();
+            if (!$filas->count()) {
+                throw new \RuntimeException('No existen provisiones activas para contabilizar.');
             }
-		}
-	}
+            foreach ($filas as $fila) {
+                if ((float)$fila->valor_consolidado_mes !== 0.0) {
+                    throw new \RuntimeException('Faltan las partidas de una provisión con valor.');
+                }
+            }
+            $this->valor_debito_total = 0;
+            $this->valor_credito_total = 0;
+            return;
+        }
+        $debito = 0; $credito = 0;
+        foreach ($this->movimiento_contabilizar as $linea) {
+            $observacion = $this->get_observacion($linea);
+            if ($observacion->error || $linea->error) {
+                throw new \RuntimeException('No se contabilizó: corrija todos los errores de la previsualización.');
+            }
+            $debito += $linea->valor_debito;
+            $credito += $linea->valor_credito;
+        }
+        if ($debito <= 0 || abs($debito - $credito) > 0.001) {
+            throw new \RuntimeException('El comprobante de provisiones no está balanceado.');
+        }
+        $this->valor_debito_total = $debito;
+        $this->valor_credito_total = $credito;
+    }
 
-	public function get_estado( $fecha )
-	{
-		return ContabilizacionProceso::where( [
-												[ 'fecha', '=', $fecha ],
-												[ 'proceso_contabilizado', '=', 'provision_prestaciones_sociales' ]
-											])
-										->get()
-										->first();
-	}
+    protected function validar_periodo()
+    {
+        $filas = $this->consolidados_del_mes($this->fecha_final_promedios)->get();
+        $contratos = [];
+        foreach ($filas as $fila) {
+            if ($fila->estado !== 'Activo') {
+                throw new \RuntimeException('El mes contiene consolidados protegidos o parcialmente contabilizados.');
+            }
+            if (!isset($contratos[$fila->nom_contrato_id])) { $contratos[$fila->nom_contrato_id] = []; }
+            $contratos[$fila->nom_contrato_id][] = $fila->tipo_prestacion;
+        }
+        $esperadas = ['cesantias', 'intereses_cesantias', 'prima_legal', 'vacaciones'];
+        foreach ($contratos as $id => $prestaciones) {
+            sort($prestaciones);
+            if ($prestaciones !== $esperadas) {
+                throw new \RuntimeException('Contrato #' . $id . ': el mes no tiene exactamente las cuatro prestaciones consolidadas.');
+            }
+        }
+        $pendientes = ConsolidadoPrestacionesSociales::whereBetween('fecha_fin_mes', PeriodoPrestaciones::anterior($this->fecha_final_promedios))
+            ->deEmpresa(PeriodoPrestaciones::empresa())
+            ->where('estado', 'Activo')->exists();
+        if ($pendientes) { throw new \RuntimeException('Contabilice primero las provisiones del mes anterior.'); }
+    }
+
+    public function validar_documento_existente($header)
+    {
+        $key = ['core_empresa_id' => PeriodoPrestaciones::empresa(),
+            'core_tipo_transaccion_id' => $header->core_tipo_transaccion_id,
+            'core_tipo_doc_app_id' => $header->core_tipo_doc_app_id, 'consecutivo' => $header->consecutivo];
+        $movimientos = ContabMovimiento::where($key);
+        $debito = (clone $movimientos)->sum('valor_debito');
+        $credito = (clone $movimientos)->sum('valor_credito');
+        $mes_sin_causacion = false;
+        if ((float)$header->valor_total === 0.0 && !(clone $movimientos)->exists()
+            && $header->documento_soporte === 'PROV-NOM-SISTEMA-' . substr($header->fecha, 0, 7)) {
+            $filas = $this->consolidados_del_mes($header->fecha)->get();
+            $mes_sin_causacion = $filas->count() > 0;
+            foreach ($filas as $fila) {
+                if ((float)$fila->valor_consolidado_mes !== 0.0 || $fila->estado !== 'Contabilizado') {
+                    $mes_sin_causacion = false;
+                }
+            }
+        }
+        if ($header->estado !== 'Activo' || ($debito <= 0 && !$mes_sin_causacion) || abs($debito + $credito) > 0.001
+            || abs($debito - $header->valor_total) > 0.001) {
+            throw new \RuntimeException('El comprobante existente está incompleto o descuadrado. Requiere revisión; no se duplicará.');
+        }
+        if ($header->documento_soporte === 'PROV-NOM-SISTEMA-' . substr($header->fecha, 0, 7)) {
+            if (!$this->consolidados_del_mes($header->fecha)->exists()
+                || $this->consolidados_del_mes($header->fecha)->where('estado', '<>', 'Contabilizado')->exists()) {
+                throw new \RuntimeException('Los estados del consolidado y del comprobante no coinciden. Requiere revisión.');
+            }
+            $registros = ContabDocRegistro::where('contab_doc_encabezado_id', $header->id)->where('estado', 'Activo');
+            $cxp = CxpMovimiento::where($key);
+            if ((clone $registros)->count() !== (clone $movimientos)->count()
+                || abs((clone $registros)->sum('valor_debito') - $debito) > 0.001
+                || abs((clone $registros)->sum('valor_credito') + $credito) > 0.001
+                || (clone $cxp)->count() * 2 !== (clone $movimientos)->count()
+                || abs((clone $cxp)->sum('valor_documento') - $debito) > 0.001) {
+                throw new \RuntimeException('El comprobante no coincide con sus líneas o CxP. Requiere revisión; no se duplicará.');
+            }
+        }
+    }
+
+    public function contabilizar()
+    {
+        return PeriodoPrestaciones::ejecutar(function () {
+            $existente = $this->get_estado($this->fecha_final_promedios);
+            if ($existente) {
+                $header = $this->get_document_header($existente->core_tipo_transaccion_id,
+                    $existente->core_tipo_doc_app_id, $existente->consecutivo);
+                if (!$header || $header->estado !== 'Activo') {
+                    throw new \RuntimeException('El período tiene una contabilización inconsistente. Requiere revisión.');
+                }
+                $this->validar_documento_existente($header);
+                return $header;
+            }
+            $this->validar_periodo();
+            $this->get_lineas_html_movimiento_contable();
+            $this->validar_movimiento();
+            $tipo = TipoDocApp::find($this->core_tipo_doc_app_id);
+            if (!$tipo || $tipo->estado !== 'Activo') {
+                throw new \RuntimeException('Tipo de documento inexistente o inactivo.');
+            }
+            $numero = TipoDocApp::reservar_consecutivo(PeriodoPrestaciones::empresa(), $this->core_tipo_doc_app_id);
+            $header = $this->crear_encabezado_documento_contable($numero);
+            $this->encabezado_doc = $header;
+            $this->almacenar_movimiento_contable($numero);
+            $this->validar_documento_existente($header);
+            return $header;
+        });
+    }
+
+    protected function exigir_transaccion()
+    {
+        if (DB::connection()->transactionLevel() < 1) {
+            throw new \RuntimeException('Utilice contabilizar(): la provisión exige una transacción completa.');
+        }
+    }
+
+    protected function crear_encabezado_documento_contable($consecutivo)
+    {
+        $this->exigir_transaccion();
+        $this->validar_movimiento();
+        $tercero = (int)config('contabilidad.tercero_default_cierre_ejercicio');
+        if (!DB::table('core_terceros')->where('id', $tercero)
+            ->where('core_empresa_id', PeriodoPrestaciones::empresa())->exists()) {
+            throw new \RuntimeException('Configure un tercero válido de la empresa para el encabezado.');
+        }
+        $datos = [
+            'core_empresa_id' => PeriodoPrestaciones::empresa(),
+            'core_tipo_transaccion_id' => $this->core_tipo_transaccion_id,
+            'core_tipo_doc_app_id' => $this->core_tipo_doc_app_id,
+            'consecutivo' => $consecutivo, 'fecha' => $this->fecha_final_promedios,
+            'core_tercero_id' => $tercero,
+            'descripcion' => 'Provisión de prestaciones sociales ' . substr($this->fecha_final_promedios, 0, 7),
+            'documento_soporte' => 'PROV-NOM-SISTEMA-' . substr($this->fecha_final_promedios, 0, 7),
+            'codigo_referencia_tercero' => '', 'valor_total' => $this->valor_debito_total,
+            'estado' => 'Activo', 'creado_por' => Auth::user()->email, 'modificado_por' => ''
+        ];
+        ContabilizacionProceso::create($datos + ['proceso_contabilizado' => 'provision_prestaciones_sociales']);
+        return ContabDocEncabezado::create($datos);
+    }
+
+    protected function almacenar_movimiento_contable($consecutivo)
+    {
+        $this->exigir_transaccion();
+        $this->validar_movimiento();
+        $header = $this->get_document_header($this->core_tipo_transaccion_id, $this->core_tipo_doc_app_id, $consecutivo);
+        if (!$header) { throw new \RuntimeException('Falta el encabezado de la provisión.'); }
+        foreach ($this->movimiento_contabilizar as $linea) {
+            $datos = [
+                'core_tipo_transaccion_id' => $this->core_tipo_transaccion_id,
+                'core_tipo_doc_app_id' => $this->core_tipo_doc_app_id, 'consecutivo' => $consecutivo,
+                'core_empresa_id' => PeriodoPrestaciones::empresa(), 'core_tercero_id' => $linea->tercero->id,
+                'fecha' => $this->fecha_final_promedios, 'fecha_vencimiento' => $this->fecha_final_promedios,
+                'contab_cuenta_id' => $linea->cuenta_contable->id,
+                'detalle_operacion' => 'Provisión ' . $linea->detalle . '; contrato ' . $linea->registro_consolidado_prestacion->nom_contrato_id,
+                'tipo_transaccion' => $linea->tipo_transaccion,
+                'valor_debito' => $linea->valor_debito, 'valor_credito' => -$linea->valor_credito,
+                'valor_saldo' => $linea->valor_debito - $linea->valor_credito,
+                'valor_operacion' => $linea->valor_debito + $linea->valor_credito,
+                'codigo_referencia_tercero' => '',
+                'documento_soporte' => $header->documento_soporte,
+                'inv_producto_id' => 0, 'inv_bodega_id' => 0, 'impuesto_id' => null,
+                'cantidad' => 0, 'tasa_impuesto' => 0, 'base_impuesto' => 0, 'valor_impuesto' => 0,
+                'teso_caja_id' => null, 'teso_cuenta_bancaria_id' => null,
+                'creado_por' => Auth::user()->email, 'modificado_por' => '', 'estado' => 'Activo'
+            ];
+            $registro = ContabDocRegistro::create([
+                'contab_doc_encabezado_id' => $header->id,
+                'contab_cuenta_id' => $datos['contab_cuenta_id'], 'core_tercero_id' => $datos['core_tercero_id'],
+                'tipo_transaccion' => $datos['tipo_transaccion'], 'detalle_operacion' => $datos['detalle_operacion'],
+                'valor_debito' => $linea->valor_debito, 'valor_credito' => $linea->valor_credito, 'estado' => 'Activo'
+            ]);
+            ContabMovimiento::create($datos + ['id_registro_doc_tipo_transaccion' => $registro->id]);
+            if ($linea->tipo_transaccion === 'crear_cxp') {
+                CxpMovimiento::create(array_merge($datos, [
+                    'valor_documento' => $linea->valor_credito, 'valor_pagado' => 0,
+                    'saldo_pendiente' => $linea->valor_credito, 'detalle' => $linea->detalle, 'estado' => 'Pendiente'
+                ]));
+            }
+        }
+        // Incluye las provisiones de valor cero: no requieren asientos, pero el
+        // mes completo queda cerrado solamente cuando terminaron todas las partidas.
+        $this->consolidados_del_mes($this->fecha_final_promedios)->where('estado', 'Activo')
+            ->update(['estado' => 'Contabilizado']);
+    }
+
+    public function get_estado($fecha)
+    {
+        return ContabilizacionProceso::where('core_empresa_id', PeriodoPrestaciones::empresa())
+            ->where('proceso_contabilizado', 'provision_prestaciones_sociales')
+            ->whereBetween('fecha', PeriodoPrestaciones::limites($fecha))->first();
+    }
 
 	public function get_document_header( $core_tipo_transaccion_id, $core_tipo_doc_app_id, $consecutivo  )
 	{
@@ -294,49 +447,42 @@ class ContabilizacionProvisionNomina
 										->first();
 	}
 
-	public function retirar_contabilizacion( $fecha )
-	{
-		$encabezado_doc = ContabilizacionProceso::where( [
-															[ 'fecha', '=', $fecha ],
-															[ 'proceso_contabilizado', '=', 'provision_prestaciones_sociales' ]
-														])
-													->get()
-													->first();
 
-		if( is_null( $encabezado_doc ) )
-        {
-            return 'NO hay registros de contabilización de provisiones.';
-        }
-        
-        $array_wheres2 = [ 'core_empresa_id'=> Auth::user()->empresa_id, 
-            'core_tipo_transaccion_id' => $encabezado_doc->core_tipo_transaccion_id,
-            'core_tipo_doc_app_id' => $encabezado_doc->core_tipo_doc_app_id,
-            'consecutivo' => $encabezado_doc->consecutivo];
-
-        // VALIDACION DE ABONOS DE CXP
-        $array_where = ['core_empresa_id'=> Auth::user()->empresa_id, 
-            'doc_cxp_transacc_id' => $encabezado_doc->core_tipo_transaccion_id,
-            'doc_cxp_tipo_doc_id' => $encabezado_doc->core_tipo_doc_app_id,
-            'doc_cxp_consecutivo' => $encabezado_doc->consecutivo];
-        $cantidad = CxpAbono::where( $array_where )
-                                ->count();
-
-        if( $cantidad != 0 )
-        {
-            return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxP.';
-        }
-
-        CxpMovimiento::where( $array_wheres2 )->delete();
-
-        // RETIRO DEL MOVIMIENTO CONTABLE
-
-        $encabezado_doc->estado = 'Anulado';
-        $encabezado_doc->save();
-
-		ContabMovimiento::where( $array_wheres2 )->delete();
-
-		$encabezado_doc->delete();
-
-		return 'ok';
-	}
+    public function retirar_contabilizacion($fecha)
+    {
+        PeriodoPrestaciones::cierre($fecha);
+        return PeriodoPrestaciones::ejecutar(function () use ($fecha) {
+            $proceso = $this->get_estado($fecha);
+            if (!$proceso) { return 'NO hay registros de contabilización de provisiones.'; }
+            $header = $this->get_document_header($proceso->core_tipo_transaccion_id,
+                $proceso->core_tipo_doc_app_id, $proceso->consecutivo);
+            if (!$header || $header->documento_soporte !== 'PROV-NOM-SISTEMA-' . substr($fecha, 0, 7)) {
+                return 'El documento es migrado o de regularización. Su retiro requiere una revisión específica.';
+            }
+            $fin = PeriodoPrestaciones::limites($fecha)[1];
+            if (ContabilizacionProceso::where('core_empresa_id', PeriodoPrestaciones::empresa())
+                ->where('proceso_contabilizado', 'provision_prestaciones_sociales')->where('fecha', '>', $fin)->exists()) {
+                return 'Retire primero la contabilización de los meses posteriores.';
+            }
+            $key = ['core_empresa_id' => PeriodoPrestaciones::empresa(),
+                'core_tipo_transaccion_id' => $proceso->core_tipo_transaccion_id,
+                'core_tipo_doc_app_id' => $proceso->core_tipo_doc_app_id, 'consecutivo' => $proceso->consecutivo];
+            if (CxpAbono::where(['core_empresa_id' => PeriodoPrestaciones::empresa(),
+                'doc_cxp_transacc_id' => $proceso->core_tipo_transaccion_id,
+                'doc_cxp_tipo_doc_id' => $proceso->core_tipo_doc_app_id,
+                'doc_cxp_consecutivo' => $proceso->consecutivo])->exists()
+                || CxpMovimiento::where($key)->where('valor_pagado', '<>', 0)->exists()) {
+                return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxP.';
+            }
+            CxpMovimiento::where($key)->delete();
+            ContabMovimiento::where($key)->delete();
+            ContabDocRegistro::where('contab_doc_encabezado_id', $header->id)->update(['estado' => 'Anulado']);
+            $header->estado = 'Anulado';
+            $header->modificado_por = Auth::user()->email;
+            $header->save();
+            $this->consolidados_del_mes($fecha)->where('estado', 'Contabilizado')->update(['estado' => 'Activo']);
+            $proceso->delete();
+            return 'ok';
+        });
+    }
 }

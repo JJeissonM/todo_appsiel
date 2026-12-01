@@ -4,8 +4,8 @@ namespace App\Nomina;
 
 use Illuminate\Database\Eloquent\Model;
 
-use DB;
-use Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 
 class ContabilizacionProceso extends Model
 {
@@ -29,46 +29,55 @@ class ContabilizacionProceso extends Model
 
     public static function consultar_registros($nro_registros, $search)
     {
-        return ContabilizacionProceso::leftJoin('core_tipos_docs_apps', 'core_tipos_docs_apps.id', '=', 'contab_doc_encabezados.core_tipo_doc_app_id')
-            ->leftJoin('core_empresas', 'core_empresas.id', '=', 'contab_doc_encabezados.core_empresa_id')
-            ->where('contab_doc_encabezados.core_empresa_id', Auth::user()->empresa_id)
+        return ContabilizacionProceso::leftJoin('core_tipos_docs_apps', 'core_tipos_docs_apps.id', '=', 'nom_contabilizaciones_procesos.core_tipo_doc_app_id')
+            ->leftJoin('core_empresas', 'core_empresas.id', '=', 'nom_contabilizaciones_procesos.core_empresa_id')
+            ->where('nom_contabilizaciones_procesos.core_empresa_id', Auth::user()->empresa_id)
             ->select(
-                'contab_doc_encabezados.fecha AS campo1',
-                DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",contab_doc_encabezados.consecutivo) AS campo2'),
-                'contab_doc_encabezados.proceso_contabilizado AS campo4',
-                'contab_doc_encabezados.descripcion AS campo5',
-                'contab_doc_encabezados.estado AS campo6',
-                'contab_doc_encabezados.id AS campo7'
+                'nom_contabilizaciones_procesos.fecha AS campo1',
+                DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",nom_contabilizaciones_procesos.consecutivo) AS campo2'),
+                'nom_contabilizaciones_procesos.proceso_contabilizado AS campo4',
+                'nom_contabilizaciones_procesos.descripcion AS campo5',
+                'nom_contabilizaciones_procesos.estado AS campo6',
+                'nom_contabilizaciones_procesos.id AS campo7'
             )
-            ->where("contab_doc_encabezados.fecha", "LIKE", "%$search%")
-            ->orWhere(DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",contab_doc_encabezados.consecutivo)'), "LIKE", "%$search%")
-            ->orWhere("contab_doc_encabezados.descripcion", "LIKE", "%$search%")
-            ->orWhere("contab_doc_encabezados.proceso_contabilizado", "LIKE", "%$search%")
-            ->orWhere("contab_doc_encabezados.estado", "LIKE", "%$search%")
-            ->orderBy('contab_doc_encabezados.created_at', 'DESC')
+            ->where(function ($query) use ($search) {
+                $query->where("nom_contabilizaciones_procesos.fecha", "LIKE", "%$search%")
+                    ->orWhere(DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",nom_contabilizaciones_procesos.consecutivo)'), "LIKE", "%$search%")
+                    ->orWhere("nom_contabilizaciones_procesos.descripcion", "LIKE", "%$search%")
+                    ->orWhere("nom_contabilizaciones_procesos.proceso_contabilizado", "LIKE", "%$search%")
+                    ->orWhere("nom_contabilizaciones_procesos.estado", "LIKE", "%$search%");
+            })
+            ->orderBy('nom_contabilizaciones_procesos.created_at', 'DESC')
             ->paginate($nro_registros);
     }
 
     public static function sqlString($search)
     {
-        $string = ContabilizacionProceso::leftJoin('core_tipos_docs_apps', 'core_tipos_docs_apps.id', '=', 'contab_doc_encabezados.core_tipo_doc_app_id')
-            ->leftJoin('core_empresas', 'core_empresas.id', '=', 'contab_doc_encabezados.core_empresa_id')
-            ->where('contab_doc_encabezados.core_empresa_id', Auth::user()->empresa_id)
+        $string = ContabilizacionProceso::leftJoin('core_tipos_docs_apps', 'core_tipos_docs_apps.id', '=', 'nom_contabilizaciones_procesos.core_tipo_doc_app_id')
+            ->leftJoin('core_empresas', 'core_empresas.id', '=', 'nom_contabilizaciones_procesos.core_empresa_id')
+            ->where('nom_contabilizaciones_procesos.core_empresa_id', Auth::user()->empresa_id)
             ->select(
-                'contab_doc_encabezados.fecha AS FECHA',
-                DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",contab_doc_encabezados.consecutivo) AS DOCUMENTO'),
-                'contab_doc_encabezados.proceso_contabilizado AS PROCESO_CONTABILIZADO',
-                'contab_doc_encabezados.descripcion AS DETALLE',
-                'contab_doc_encabezados.estado AS ESTADO'
+                'nom_contabilizaciones_procesos.fecha AS FECHA',
+                DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",nom_contabilizaciones_procesos.consecutivo) AS DOCUMENTO'),
+                'nom_contabilizaciones_procesos.proceso_contabilizado AS PROCESO_CONTABILIZADO',
+                'nom_contabilizaciones_procesos.descripcion AS DETALLE',
+                'nom_contabilizaciones_procesos.estado AS ESTADO'
             )
-            ->where("contab_doc_encabezados.fecha", "LIKE", "%$search%")
-            ->orWhere(DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",contab_doc_encabezados.consecutivo)'), "LIKE", "%$search%")
-            ->orWhere("contab_doc_encabezados.descripcion", "LIKE", "%$search%")
-            ->orWhere("contab_doc_encabezados.proceso_contabilizado", "LIKE", "%$search%")
-            ->orWhere("contab_doc_encabezados.estado", "LIKE", "%$search%")
-            ->orderBy('contab_doc_encabezados.created_at', 'DESC')
-            ->toSql();
-        return str_replace('?', '"%' . $search . '%"', $string);
+            ->where(function ($query) use ($search) {
+                $query->where("nom_contabilizaciones_procesos.fecha", "LIKE", "%$search%")
+                    ->orWhere(DB::raw('CONCAT(core_tipos_docs_apps.prefijo," ",nom_contabilizaciones_procesos.consecutivo)'), "LIKE", "%$search%")
+                    ->orWhere("nom_contabilizaciones_procesos.descripcion", "LIKE", "%$search%")
+                    ->orWhere("nom_contabilizaciones_procesos.proceso_contabilizado", "LIKE", "%$search%")
+                    ->orWhere("nom_contabilizaciones_procesos.estado", "LIKE", "%$search%");
+            })
+            ->orderBy('nom_contabilizaciones_procesos.created_at', 'DESC');
+        $bindings = $string->getBindings();
+        $sql = $string->toSql();
+        $pdo = DB::connection()->getPdo();
+        return preg_replace_callback('/\?/', function () use (&$bindings, $pdo) {
+            $value = array_shift($bindings);
+            return is_int($value) ? (string)$value : $pdo->quote($value);
+        }, $sql);
     }
 
     //Titulo para la exportación en PDF y EXCEL

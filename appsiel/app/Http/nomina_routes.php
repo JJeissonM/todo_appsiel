@@ -71,7 +71,7 @@ Route::get('nom_pdf_prestaciones_liquidadas/{registro_id}', 'Nomina\Prestaciones
 
 // 		CONSOLIDADO DE PRESTACIONES
 Route::post('nom_consolidar_prestaciones', 'Nomina\ConsolidadoPrestacionesController@consolidar_prestaciones');
-Route::get('nom_retirar_consolidado_prestaciones/{fecha_final_promedios}', 'Nomina\ConsolidadoPrestacionesController@retirar_consolidado_prestaciones');
+Route::post('nom_retirar_consolidado_prestaciones/{fecha_final_promedios}', 'Nomina\ConsolidadoPrestacionesController@retirar_consolidado_prestaciones');
 Route::get('nom_consolidado_empleado/{contrato_id}', 'Nomina\ConsolidadoPrestacionesController@show');
 
 
@@ -90,7 +90,7 @@ Route::get('nom_retirar_contabilizacion_pila/{fecha_final_promedios}', 'Nomina\C
 
 // CONTAB. PROVISION NOMINA
 Route::post('nom_contabilizar_provision_nomina', 'Nomina\ContabilizacionProvisionController@contabilizar');
-Route::get('nom_retirar_contabilizacion_provision_nomina/{fecha_final_promedios}', 'Nomina\ContabilizacionProvisionController@retirar');
+Route::post('nom_retirar_contabilizacion_provision_nomina/{fecha_final_promedios}', 'Nomina\ContabilizacionProvisionController@retirar');
 
 
 // CONTAB. DOCUMENTO DE NOMINA

@@ -21,6 +21,8 @@ use App\Nomina\ModosLiquidacion\Estrategias\PrestacionSocial;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Input;
 use Illuminate\Support\Facades\View;
+use App\Nomina\Services\PeriodoPrestaciones;
+use App\Nomina\Services\ContabilizacionProvisionNomina;
 
 class ConsolidadoPrestacionesController extends TransaccionController
 {
@@ -32,7 +34,42 @@ class ConsolidadoPrestacionesController extends TransaccionController
         Por cada empleado con movimiento liquida los conceptos automáticos, las cuotas y préstamos
         Además actualiza el total de devengos y deducciones en el documento de nómina
     */
-    public function consolidar_prestaciones( Request $request )
+    public function consolidar_prestaciones(Request $request)
+    {
+        try {
+            $lista_consolidados = $this->generar($request);
+            return View::make('nomina.reportes.tabla_consolidados_prestaciones_sociales', compact('lista_consolidados'))->render();
+        } catch (\RuntimeException $error) {
+            return '<div class="alert alert-danger">' . e($error->getMessage()) . '</div>';
+        } catch (\InvalidArgumentException $error) {
+            return '<div class="alert alert-danger">' . e($error->getMessage()) . '</div>';
+        }
+    }
+
+    public function generar(Request $request)
+    {
+        $request = clone $request;
+        $request->merge(['fecha_final_promedios' => PeriodoPrestaciones::cierre($request->fecha_final_promedios)]);
+        $operation = function () use ($request) {
+            if ($request->almacenar_registros &&
+                (new ContabilizacionProvisionNomina($request->fecha_final_promedios, 0))->get_estado($request->fecha_final_promedios)) {
+                throw new \RuntimeException('El mes ya está contabilizado. No se modificarán sus consolidados.');
+            }
+            if ($request->almacenar_registros && ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '>', PeriodoPrestaciones::limites($request->fecha_final_promedios)[1])->deEmpresa(PeriodoPrestaciones::empresa())->exists()) {
+                throw new \RuntimeException('Existen consolidados posteriores; no se modificará la cadena histórica.');
+            }
+            $filas = $this->calcular_consolidados($request);
+            foreach ($filas as $fila) {
+                if (strpos($fila->estado, 'Error') === 0) {
+                    throw new \RuntimeException($fila->estado);
+                }
+            }
+            return $filas;
+        };
+        return $request->almacenar_registros ? PeriodoPrestaciones::ejecutar($operation) : $operation();
+    }
+
+    protected function calcular_consolidados(Request $request)
     {
         $vista = '';
         $usuario = Auth::user();
@@ -43,7 +80,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
             ->where('core_empresa_id', $usuario->empresa_id)
             ->whereBetween('fecha', [
                 $fecha_inicial_promedios[0] . '-' . $fecha_inicial_promedios[1] . '-01',
-                $fecha_final_promedios
+                PeriodoPrestaciones::limites($fecha_final_promedios)[1]
             ])
             ->select('nom_contrato_id', 'core_tercero_id', 'core_empresa_id')
             ->distinct()
@@ -51,6 +88,19 @@ class ConsolidadoPrestacionesController extends TransaccionController
             ->unique('nom_contrato_id')
             ->values()
             ->all();
+
+        $ids = array_map(function ($row) { return (int)$row->nom_contrato_id; }, $empleados_con_movimiento);
+        $anteriores = ConsolidadoPrestacionesSociales::whereBetween('fecha_fin_mes', PeriodoPrestaciones::anterior($fecha_final_promedios))
+            ->deEmpresa($usuario->empresa_id)->with('contrato.tercero')->get();
+        foreach ($anteriores as $anterior) {
+            if (in_array((int)$anterior->nom_contrato_id, $ids, true)) { continue; }
+            $contrato = $anterior->contrato;
+            $empleados_con_movimiento[] = (object)[
+                'nom_contrato_id' => $contrato->id, 'core_tercero_id' => $contrato->core_tercero_id,
+                'contrato' => $contrato, 'tercero' => $contrato->tercero, 'sin_movimiento' => true
+            ];
+            $ids[] = (int)$contrato->id;
+        }
 
         $array_prestaciones_liquidadas = (object)[];
         $lista_consolidados = [];
@@ -85,7 +135,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
         }
 
         if (!empty($lista_consolidados)) {
-            return View::make('nomina.reportes.tabla_consolidados_prestaciones_sociales', compact('lista_consolidados'))->render();
+            return $lista_consolidados;
         }
 
         foreach ($empleados_con_movimiento as $registro_empleado)
@@ -93,6 +143,19 @@ class ConsolidadoPrestacionesController extends TransaccionController
             $fecha_final_promedios = $request->fecha_final_promedios;
 
             $empleado = $registro_empleado->contrato;
+            $sin_movimiento = !empty($registro_empleado->sin_movimiento);
+            $limites_mes = PeriodoPrestaciones::limites($fecha_final_promedios);
+            if (!$empleado->tercero || (int)$empleado->tercero->core_empresa_id !== PeriodoPrestaciones::empresa()) {
+                throw new \RuntimeException('Contrato con tercero inexistente o de otra empresa: ' . $empleado->id);
+            }
+            if (!$sin_movimiento && (empty($empleado->fecha_ingreso) || $empleado->fecha_ingreso > $limites_mes[1])) {
+                throw new \RuntimeException('Contrato #' . $empleado->id . ': la fecha de ingreso es posterior a la nómina del mes. Revise el soporte histórico.');
+            }
+            $this->validar_soportes_terminacion_migrada($empleado->id, $limites_mes);
+            $fecha_fin_trabajo = $fecha_final_promedios;
+            if (!empty($empleado->contrato_hasta) && $empleado->contrato_hasta !== '0000-00-00') {
+                $fecha_fin_trabajo = min($fecha_fin_trabajo, $empleado->contrato_hasta);
+            }
             
             /**
              * 51 = Trabajador de Tiempo Parcial
@@ -100,17 +163,6 @@ class ConsolidadoPrestacionesController extends TransaccionController
             if ( in_array($empleado->tipo_cotizante, [51] )) {
                 continue;
             }
-
-            /*
-            if ( $empleado->estado == 'Retirado' )
-            {
-                $fecha_liquidacion_contrato = $empleado->fecha_liquidacion_contrato();
-                if ( !is_null($fecha_liquidacion_contrato) )
-                {
-                    $fecha_final_promedios = $fecha_liquidacion_contrato;
-                }
-            }
-            */
 
             $prestaciones = [ 'vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'];
             foreach( $prestaciones as $key => $prestacion )
@@ -197,8 +249,10 @@ class ConsolidadoPrestacionesController extends TransaccionController
 
                 $fecha_inicial = PrestacionSocial::get_fecha_inicial_promedios_un_mes( $fecha_final_promedios, $empleado, 1 );
 
-                $dias_totales_laborados = PrestacionSocial::get_dias_reales_laborados( $empleado, $fecha_inicial, $fecha_final_promedios );
+                $dias_totales_laborados = $sin_movimiento || $fecha_fin_trabajo < $fecha_inicial ? 0 :
+                    PrestacionSocial::get_dias_reales_laborados($empleado, $fecha_inicial, $fecha_fin_trabajo);
 
+                $dias_reales_del_mes = $dias_totales_laborados;
                 if ( $prestacion == 'prima_legal' )
                 {
                     $dias_totales_laborados += $empleado->dias_prima_adicionales_docentes(
@@ -214,7 +268,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
 
                 $dias_totales_liquidacion = $dias_totales_laborados * $parametros_prestacion->dias_a_liquidar / $dias_base_legales;
                 
-                $valor_base_diaria =  $this->get_valor_base_diaria( $empleado, $fecha_inicial, $fecha_final_promedios, $parametros_prestacion->nom_agrupacion_id, $parametros_prestacion->base_liquidacion );
+                $valor_base_diaria = $dias_totales_laborados <= 0 ? 0 : $this->get_valor_base_diaria($empleado, $limites_mes[0], $limites_mes[1], $parametros_prestacion->nom_agrupacion_id, $parametros_prestacion->base_liquidacion, $dias_reales_del_mes, $fecha_fin_trabajo);
 
                 $valor_consolidado_mes = $dias_totales_liquidacion * $valor_base_diaria;
                 if ( $prestacion == 'cesantias' )
@@ -225,7 +279,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 if ( $prestacion == 'intereses_cesantias' )
                 {
                     $valor_consolidado_mes = $this->valor_consolidado_mes_cesantias * 12 / 100;
-                    if ( $empleado->estado == 'Retirado' )
+                    if ( $fecha_fin_trabajo < $fecha_final_promedios )
                     {
                         $valor_consolidado_mes = $this->valor_consolidado_mes_cesantias * 12 / 100 * $dias_totales_laborados / $dias_base_legales;
                     }
@@ -238,7 +292,12 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $valor_acumulado_mes_anterior = $registro_consolidado_mes_anterior->valor_acumulado;
                 }
 
-                $valor_pagado_mes = $this->get_valor_pagado_mes( $fecha_inicial, $fecha_final_promedios, $empleado->id, $parametros_prestacion->nom_concepto_id, $prestacion );
+                if (is_null($registro_consolidado_mes_anterior) && substr($fecha_final_promedios, 5, 2) !== '01'
+                    && $empleado->fecha_ingreso < $limites_mes[0]) {
+                    throw new \RuntimeException('Contrato #' . $empleado->id . ': falta el consolidado del mes anterior o un saldo inicial explícito para ' . $prestacion . '.');
+                }
+
+                $valor_pagado_mes = $this->get_valor_pagado_mes( $limites_mes[0], $limites_mes[1], $empleado->id, $parametros_prestacion->nom_concepto_id, $prestacion );
 
                 $valor_acumulado =  $valor_acumulado_mes_anterior - $valor_pagado_mes + $valor_consolidado_mes;
                 $dias_acumulados = 0;
@@ -248,7 +307,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $empleado->id,
                     $prestacion,
                     $fecha_inicial_promedios[0] . '-' . $fecha_inicial_promedios[1] . '-01',
-                    $fecha_final_promedios
+                    $limites_mes[1]
                 );
 
                 $valores_cierre = $this->aplicar_cierre_por_terminacion(
@@ -265,13 +324,15 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 if ( $request->almacenar_registros )
                 {
                     $consolidado_mes = ConsolidadoPrestacionesSociales::where([
-                                                                        [ 'fecha_fin_mes', '=', $fecha_final_promedios ],
                                                                         [ 'tipo_prestacion', '=', $prestacion ],
                                                                         [ 'nom_contrato_id', '=', $empleado->id ]
-                                                                    ])->get()->first();
+                                                                    ])->whereBetween('fecha_fin_mes', PeriodoPrestaciones::limites($fecha_final_promedios))->get()->first();
 
                     if ( !is_null( $consolidado_mes ) )
                     {
+                        if ($consolidado_mes->estado !== 'Activo') {
+                            throw new \RuntimeException('El consolidado #' . $consolidado_mes->id . ' está protegido (' . $consolidado_mes->estado . ').');
+                        }
                         // Se permite actualizar únicamente el cierre por terminación.
                         // Así una reliquidación es idempotente y, si se retira la
                         // prestación, el consolidado recupera el cálculo ordinario.
@@ -295,20 +356,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                             continue;
                         }
 
-                        $lista_consolidados[] = (object)[
-                                                        'tercero' => (object)[ 'descripcion' => $empleado->tercero->descripcion, 'numero_identificacion' => $empleado->tercero->numero_identificacion],
-                                                        'tipo_prestacion'=> $prestacion,
-                                                        'fecha_fin_mes' => $fecha_final_promedios,
-                                                        'valor_acumulado_mes_anterior' => $valor_acumulado_mes_anterior,
-                                                        'valor_pagado_mes' => $valor_pagado_mes,
-                                                        'valor_consolidado_mes' => $valor_consolidado_mes,
-                                                        'dias_consolidado_mes' => $dias_totales_liquidacion,
-                                                        'valor_acumulado' => $valor_acumulado,
-                                                        'dias_acumulados' => $dias_acumulados,
-                                                        'observacion' => $observacion,
-                                                        'dias_totales_laborados' => $dias_totales_laborados,
-                                                        'estado' => 'Advertencia. La prestación ya tiene almacenados registros consolidados para el mes actual.'
-                                                    ];
+                        $lista_consolidados[] = $consolidado_mes;
                         continue;
                     }
                     
@@ -345,7 +393,32 @@ class ConsolidadoPrestacionesController extends TransaccionController
             }
         }
 
-        return View::make( 'nomina.reportes.tabla_consolidados_prestaciones_sociales', compact( 'lista_consolidados' ) )->render();
+        return $lista_consolidados;
+    }
+
+    protected function validar_soportes_terminacion_migrada($contratoId, array $limites)
+    {
+        $documentos = NomDocRegistro::join('nom_doc_encabezados', 'nom_doc_encabezados.id', '=', 'nom_doc_registros.nom_doc_encabezado_id')
+            ->where('nom_doc_registros.core_empresa_id', PeriodoPrestaciones::empresa())
+            ->where('nom_doc_registros.nom_contrato_id', $contratoId)
+            ->whereBetween('nom_doc_registros.fecha', $limites)
+            ->where('nom_doc_encabezados.tipo_liquidacion', 'liquidacion_contrato')
+            ->select('nom_doc_registros.nom_doc_encabezado_id')->distinct()->get();
+        foreach ($documentos as $documento) {
+            $soportes = PrestacionesLiquidadas::where('nom_contrato_id', $contratoId)
+                ->where('nom_doc_encabezado_id', $documento->nom_doc_encabezado_id)
+                ->whereBetween('fecha_final_promedios', $limites)->get();
+            $prestaciones = [];
+            foreach ($soportes as $soporte) {
+                foreach (PrestacionesLiquidadas::get_prestaciones_desde_json($soporte->prestaciones_liquidadas) as $prestacion) {
+                    if (isset($prestacion->prestacion)) { $prestaciones[] = $prestacion->prestacion; }
+                }
+            }
+            if (!array_intersect($prestaciones, ['vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'])) {
+                throw new \RuntimeException('Contrato #' . $contratoId . ', documento #' . $documento->nom_doc_encabezado_id
+                    . ': liquidación migrada sin soporte estructurado de prestaciones. Homologue el soporte antes de consolidar.');
+            }
+        }
     }
 
     protected function aplicar_cierre_por_terminacion(
@@ -382,6 +455,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
         ConsolidadoPrestacionesSociales $consolidado,
         $prestacion_liquidada_por_terminacion
     ) {
+        if (in_array($consolidado->estado, ['Contabilizado', 'Saldo inicial'], true)) { return false; }
         if ( $prestacion_liquidada_por_terminacion )
         {
             return true;
@@ -393,77 +467,49 @@ class ConsolidadoPrestacionesController extends TransaccionController
         ) === 0;
     }
 
-    public function get_valor_pagado_mes( $fecha_inicial, $fecha_final, $nom_contrato_id, $nom_concepto_id, $prestacion )
+    public function get_valor_pagado_mes($fecha_inicial, $fecha_final, $nom_contrato_id, $nom_concepto_id, $prestacion)
     {
-        $total_devengos = NomDocRegistro::where( 'nom_contrato_id', $nom_contrato_id )
-                                            ->where( 'nom_concepto_id', $nom_concepto_id )
-                                            ->whereBetween( 'fecha', [$fecha_inicial,$fecha_final] )
-                                            ->sum( 'valor_devengo' );
-
-
-        if ( $prestacion == 'cesantias' )
-        {
-            /*
-                    modo_liquidacion_id: [ 15: Cesantías consignadas, 17: Cesantías pagadas ]
-            */
-            $conceptos_cesantias_pagadas_consignadas = NomConcepto::whereIn( 'modo_liquidacion_id', [ 15, 17 ] )
-                                                        ->where( [ ['forma_parte_basico', '<>', 1] ] )
-                                                        ->get()->pluck('id')->toArray();
-
-            $total_devengos = NomDocRegistro::whereIn( 'nom_concepto_id', $conceptos_cesantias_pagadas_consignadas )
-                                            ->where( 'nom_contrato_id', $nom_contrato_id )
-                                            ->whereBetween( 'fecha', [$fecha_inicial,$fecha_final] )
-                                            ->sum( 'valor_devengo' );
+        $modos = ['vacaciones' => [7], 'prima_legal' => [14], 'cesantias' => [15, 17], 'intereses_cesantias' => [16]];
+        if (!isset($modos[$prestacion])) { throw new \InvalidArgumentException('Prestación desconocida.'); }
+        $conceptos = NomConcepto::whereIn('modo_liquidacion_id', $modos[$prestacion])->get()->pluck('id')->all();
+        $conceptos[] = (int)$nom_concepto_id;
+        // Los conceptos manuales migrados no tienen un modo que identifique la
+        // prestación. Solo se incluyen mediante una equivalencia explícita.
+        $adicionales = config('nomina.conceptos_pago_adicionales_prestaciones', '{}');
+        $adicionales = is_array($adicionales) ? $adicionales : json_decode($adicionales, true);
+        if (!is_array($adicionales)) {
+            throw new \RuntimeException('La configuración de conceptos adicionales de prestaciones debe ser un JSON válido.');
         }
-
-        if ( is_null($total_devengos) )
-        {
-            return 0;
+        if (isset($adicionales[$prestacion])) {
+            if (!is_array($adicionales[$prestacion])) {
+                throw new \RuntimeException('Los conceptos adicionales deben ser una lista de identificadores.');
+            }
+            foreach ($adicionales[$prestacion] as $id) {
+                if (!filter_var($id, FILTER_VALIDATE_INT) || (int)$id <= 0 || !NomConcepto::find((int)$id)) {
+                    throw new \RuntimeException('Concepto adicional de prestación inexistente o inválido.');
+                }
+                $conceptos[] = (int)$id;
+            }
         }
-
-        return $total_devengos;
+        return (float)NomDocRegistro::where('core_empresa_id', PeriodoPrestaciones::empresa())
+            ->where('nom_contrato_id', $nom_contrato_id)->whereIn('nom_concepto_id', array_unique($conceptos))
+            ->whereBetween('fecha', [$fecha_inicial, $fecha_final])->sum('valor_devengo');
     }
 
     public function get_registro_consolidado_mes_anterior( $fecha_final_promedios, $prestacion, $nom_contrato_id )
     {
-        $fecha_mes_anterior = $this->get_fecha_mes_anterior( $fecha_final_promedios );
+        $limites = PeriodoPrestaciones::anterior($fecha_final_promedios);
         return ConsolidadoPrestacionesSociales::where([
-                                                        [ 'fecha_fin_mes', '=', $fecha_mes_anterior ],
                                                         [ 'tipo_prestacion', '=', $prestacion ],
                                                         [ 'nom_contrato_id', '=', $nom_contrato_id ]
-                                                    ])->get()->first();
+                                                    ])->whereBetween('fecha_fin_mes', $limites)->get()->first();
     }
 
 
     public function get_fecha_mes_anterior( $fecha_final_promedios )
     {
-        $vec_fecha = explode("-", $fecha_final_promedios);
-        
-        $anio_actual = (int)$vec_fecha[0];
-        $mes_actual = (int)$vec_fecha[1];
-        $dia_actual = (int)$vec_fecha[2];
-
-
-        $anio_anterior = $anio_actual;
-        $mes_anterior = $mes_actual - 1;
-        $dia_anterior = 30;
-
-        if ( $mes_actual == 1 ) // Enero
-        {
-            $anio_anterior--;
-            $mes_anterior = 12;
-        }
-
-        if ( $mes_actual == 3 ) // Marzo
-        {
-            $dia_anterior = 28;
-        }
-
-        $dia_anterior = $this->formatear_numero_a_texto_dos_digitos( $dia_anterior );
-        $mes_anterior = $this->formatear_numero_a_texto_dos_digitos( $mes_anterior );
-
-        return ($anio_anterior . '-' . $mes_anterior . '-' . $dia_anterior);
-
+        $limites = PeriodoPrestaciones::anterior($fecha_final_promedios);
+        return PeriodoPrestaciones::cierre($limites[1]);
     }
 
     public function formatear_numero_a_texto_dos_digitos( $numero )
@@ -477,18 +523,19 @@ class ConsolidadoPrestacionesController extends TransaccionController
     }
 
 
-    public function get_valor_base_diaria( $empleado, $fecha_inicial, $fecha_final, $nom_agrupacion_id, $base_liquidacion )
+    public function get_valor_base_diaria($empleado, $fecha_inicial, $fecha_final, $nom_agrupacion_id, $base_liquidacion, $dias_trabajados = null, $fecha_salario = null)
     {
         $valor_base_diaria = 0;
         $valor_base_diaria_sueldo = 0;
 
-        $cantidad_dias = PrestacionSocial::get_dias_reales_laborados( $empleado, $fecha_inicial, $fecha_final );
+        $cantidad_dias = is_null($dias_trabajados) ? PrestacionSocial::get_dias_reales_laborados($empleado, $fecha_inicial, $fecha_final) : $dias_trabajados;
+        $fecha_salario = $fecha_salario ?: $fecha_final;
 
         switch ( $base_liquidacion )
         {
             case 'sueldo':
                 
-                $valor_base_diaria = $empleado->salario_x_dia();
+                $valor_base_diaria = ($empleado->salario_para_fecha($fecha_salario) / 30);
 
                 break;
             
@@ -503,7 +550,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $valor_agrupacion_x_dia = $valor_acumulado_agrupacion / $cantidad_dias;
                 }
 
-                $valor_base_diaria = $empleado->salario_x_dia() + $valor_agrupacion_x_dia;
+                $valor_base_diaria = ($empleado->salario_para_fecha($fecha_salario) / 30) + $valor_agrupacion_x_dia;
                 break;
             
             case 'promedio_agrupacion':
@@ -526,15 +573,29 @@ class ConsolidadoPrestacionesController extends TransaccionController
     }
 
 
-    public function retirar_consolidado_prestaciones( $fecha_final_promedios )
+    public function retirar_consolidado_prestaciones($fecha_final_promedios)
     {
-        $fecha_aux = explode( '-', $fecha_final_promedios );
-
-        $fecha_inicial = $fecha_aux[0].'-'.$fecha_aux[1].'-01';
-
-        ConsolidadoPrestacionesSociales::whereBetween('fecha_fin_mes', [ $fecha_inicial, $fecha_final_promedios ] )->delete();
-
-        return '<h3><b>Registros retirados correctamente.</b></h3>';
+        try {
+            PeriodoPrestaciones::cierre($fecha_final_promedios);
+            return PeriodoPrestaciones::ejecutar(function () use ($fecha_final_promedios) {
+                $limites = PeriodoPrestaciones::limites($fecha_final_promedios);
+                $query = ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '>=', $limites[0])->deEmpresa(PeriodoPrestaciones::empresa());
+                if ((clone $query)->where('fecha_fin_mes', '>', $limites[1])->exists()) {
+                    throw new \RuntimeException('Retire primero los consolidados de los meses posteriores.');
+                }
+                $mes = (clone $query)->whereBetween('fecha_fin_mes', $limites);
+                if ((clone $mes)->where('estado', '<>', 'Activo')->exists()
+                    || (new ContabilizacionProvisionNomina($fecha_final_promedios, 0))->get_estado($fecha_final_promedios)) {
+                    throw new \RuntimeException('El mes tiene saldos iniciales o registros contabilizados; no se eliminará.');
+                }
+                $mes->delete();
+                return '<h3><b>Registros retirados correctamente.</b></h3>';
+            });
+        } catch (\RuntimeException $error) {
+            return '<div class="alert alert-danger">' . e($error->getMessage()) . '</div>';
+        } catch (\InvalidArgumentException $error) {
+            return '<div class="alert alert-danger">' . e($error->getMessage()) . '</div>';
+        }
     }
 
     public function show( $contrato_id )

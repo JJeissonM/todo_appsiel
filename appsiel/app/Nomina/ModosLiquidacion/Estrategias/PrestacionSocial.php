@@ -26,6 +26,9 @@ class PrestacionSocial
     */
     public static function get_dias_reales_laborados( $empleado, $fecha_inicial, $fecha_final )
     {
+        if ($fecha_inicial > $fecha_final) {
+            throw new \InvalidArgumentException('La fecha inicial de la prestación es posterior al corte.');
+        }
         $dias_calendario = self::calcular_dias_laborados_calendario_30_dias( $fecha_inicial, $fecha_final );
 
         $registros = NomDocRegistro::whereBetween( 'nom_doc_registros.fecha', [ $fecha_inicial, $fecha_final ] )
@@ -56,11 +59,14 @@ class PrestacionSocial
 
         $dias_totales_laborados = $dias_calendario - $cantidad_horas_laboradas / ParametroLegal::horas_dia_laboral_para_fecha($fecha_final);
 
-        return $dias_totales_laborados;
+        return max(0, $dias_totales_laborados);
     }
 
     public static function calcular_dias_laborados_calendario_30_dias( $fecha_inicial, $fecha_final )
     {
+        if ($fecha_inicial > $fecha_final) {
+            throw new \InvalidArgumentException('Intervalo de días de prestaciones invertido.');
+        }
         $vec_fecha_inicial = explode("-", $fecha_inicial);
         $vec_fecha_final = explode("-", $fecha_final);
 
@@ -116,7 +122,7 @@ class PrestacionSocial
         $conceptos_de_la_agrupacion = self::get_agrupacion_validada($nom_agrupacion_id)->conceptos->pluck('id')->toArray();
 
         $registros = NomDocRegistro::whereIn( 'nom_concepto_id', $conceptos_de_la_agrupacion )
-                                            ->where( 'core_tercero_id', $empleado->core_tercero_id )
+                                            ->where( 'nom_contrato_id', $empleado->id )
                                             ->whereBetween( 'fecha', [$fecha_inicial,$fecha_final] )
                                             ->get();
 
@@ -151,12 +157,12 @@ class PrestacionSocial
             }
         }
         $total_devengos = NomDocRegistro::whereIn( 'nom_concepto_id', $vec_conceptos )
-                                            ->where( 'core_tercero_id', $empleado->core_tercero_id )
+                                            ->where( 'nom_contrato_id', $empleado->id )
                                             ->whereBetween( 'fecha', [$fecha_inicial,$fecha_final] )
                                             ->sum( 'valor_devengo' );
 
         $total_deducciones = NomDocRegistro::whereIn( 'nom_concepto_id', $vec_conceptos )
-                                            ->where( 'core_tercero_id', $empleado->core_tercero_id )
+                                            ->where( 'nom_contrato_id', $empleado->id )
                                             ->whereBetween( 'fecha', [$fecha_inicial,$fecha_final] )
                                             ->sum( 'valor_deduccion' );
 

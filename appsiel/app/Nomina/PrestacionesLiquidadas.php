@@ -114,7 +114,7 @@ class PrestacionesLiquidadas extends Model
 								'nom_prestaciones_liquidadas.nom_doc_encabezado_id'
 							)
 							->where('nom_prestaciones_liquidadas.nom_contrato_id', $nom_contrato_id)
-							->where('nom_doc_encabezados.tipo_liquidacion', 'terminacion_contrato')
+							->whereIn('nom_doc_encabezados.tipo_liquidacion', ['terminacion_contrato', 'liquidacion_contrato'])
 							->whereBetween(
 								'nom_prestaciones_liquidadas.fecha_final_promedios',
 								[$fecha_inicial, $fecha_final]

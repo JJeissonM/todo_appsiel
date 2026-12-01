@@ -133,6 +133,30 @@ class CierreConsolidadosPrestacionesTest extends TestCase
         });
     }
 
+    /** @test */
+    public function reconoce_la_terminacion_migrada_cuando_conserva_su_soporte_de_prestaciones()
+    {
+        DB::table('nom_doc_encabezados')->insert(['id' => 12, 'tipo_liquidacion' => 'liquidacion_contrato']);
+        $this->crearPrestacionLiquidada(12, 25, '2026-06-15', ['cesantias']);
+        $this->assertTrue(PrestacionesLiquidadas::existe_prestacion_terminacion_entre_fechas(
+            25, 'cesantias', '2026-06-01', '2026-06-30'
+        ));
+        $this->assertFalse(PrestacionesLiquidadas::existe_prestacion_terminacion_entre_fechas(
+            25, 'vacaciones', '2026-06-01', '2026-06-30'
+        ));
+    }
+
+    /** @test */
+    public function un_cierre_no_reabre_consolidados_contabilizados_o_saldos_iniciales()
+    {
+        foreach (['Contabilizado', 'Saldo inicial'] as $estado) {
+            $consolidado = new ConsolidadoPrestacionesSociales(['estado' => $estado,
+                'observacion' => ConsolidadoPrestacionesController::OBSERVACION_CIERRE_TERMINACION]);
+            $this->assertFalse((new ConsolidadoPrestacionesControllerPruebaCierre)->debeActualizar($consolidado, true));
+            $this->assertFalse((new ConsolidadoPrestacionesControllerPruebaCierre)->debeActualizar($consolidado, false));
+        }
+    }
+
     protected function crearPrestacionLiquidada($documentoId, $contratoId, $fecha, array $prestaciones)
     {
         $datos = [];
