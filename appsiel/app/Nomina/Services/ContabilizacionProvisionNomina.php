@@ -73,8 +73,9 @@ class ContabilizacionProvisionNomina
 			}
 
 			// REG. DEBITO
-			$valor_debito = round($linea_registro->valor_consolidado_mes, 0);
-            if ((float)$linea_registro->valor_consolidado_mes < 0) {
+			$valor_debito = abs(round($linea_registro->valor_consolidado_mes, 0));
+            $reversion = (float)$linea_registro->valor_consolidado_mes < 0;
+            if ($reversion && !CierreSemestralPrima::es_reversion_valida($linea_registro)) {
                 throw new \RuntimeException('La provisión mensual del consolidado #' . $linea_registro->id . ' es negativa.');
             }
             if ($valor_debito == 0) { continue; }
@@ -90,8 +91,8 @@ class ContabilizacionProvisionNomina
 									'core_empresa_id' =>  Auth::user()->empresa_id,
 									'tercero' => $linea_registro->contrato->tercero,
 									'cuenta_contable' => $cuenta_contable_db,
-									'valor_debito' => $valor_debito,
-									'valor_credito' => 0,
+									'valor_debito' => $reversion ? 0 : $valor_debito,
+									'valor_credito' => $reversion ? $valor_debito : 0,
 									'tipo_transaccion' => 'causacion',
 									'estado' => 'Activo',
 									'detalle' => $linea_registro->tipo_prestacion,
@@ -117,9 +118,9 @@ class ContabilizacionProvisionNomina
 									'core_empresa_id' =>  Auth::user()->empresa_id,
 									'tercero' => $linea_registro->contrato->tercero,
 									'cuenta_contable' => $cuenta_contable_cr,
-									'valor_debito' => 0,
-									'valor_credito' => $valor_credito,
-									'tipo_transaccion' => 'crear_cxp',
+									'valor_debito' => $reversion ? $valor_credito : 0,
+									'valor_credito' => $reversion ? 0 : $valor_credito,
+									'tipo_transaccion' => $reversion ? 'causacion' : 'crear_cxp',
 									'estado' => 'Activo',
 									'detalle' => $linea_registro->tipo_prestacion,
 									'creado_por' => Auth::user()->email,
@@ -265,8 +266,26 @@ class ContabilizacionProvisionNomina
         $filas = $this->consolidados_del_mes($this->fecha_final_promedios)->get();
         $contratos = [];
         foreach ($filas as $fila) {
+            if (round($fila->valor_acumulado, 0) < 0) {
+                throw new \RuntimeException('Consolidado #' . $fila->id . ': el saldo acumulado es negativo. Recalcule o concilie antes de contabilizar.');
+            }
             if ($fila->estado !== 'Activo') {
                 throw new \RuntimeException('El mes contiene consolidados protegidos o parcialmente contabilizados.');
+            }
+            if ((float)$fila->valor_consolidado_mes < 0 && CierreSemestralPrima::es_reversion_valida($fila)) {
+                $pendiente = CxpMovimiento::join('nom_contabilizaciones_procesos as origen', function ($join) {
+                    $join->on('origen.core_empresa_id', '=', 'cxp_movimientos.core_empresa_id')
+                        ->on('origen.core_tipo_transaccion_id', '=', 'cxp_movimientos.core_tipo_transaccion_id')
+                        ->on('origen.core_tipo_doc_app_id', '=', 'cxp_movimientos.core_tipo_doc_app_id')
+                        ->on('origen.consecutivo', '=', 'cxp_movimientos.consecutivo');
+                })->where('origen.core_empresa_id', PeriodoPrestaciones::empresa())
+                    ->where('origen.proceso_contabilizado', 'provision_prestaciones_sociales')
+                    ->where('origen.fecha', '<', PeriodoPrestaciones::limites($this->fecha_final_promedios)[0])
+                    ->where('cxp_movimientos.core_tercero_id', $fila->contrato->core_tercero_id)
+                    ->where('cxp_movimientos.detalle', 'prima_legal')->where('cxp_movimientos.saldo_pendiente', '>', 0)->exists();
+                if ($pendiente) {
+                    throw new \RuntimeException('La reversión de prima tiene CxP de provisiones anteriores pendientes. Concilie ese auxiliar antes de contabilizar el cierre.');
+                }
             }
             if (!isset($contratos[$fila->nom_contrato_id])) { $contratos[$fila->nom_contrato_id] = []; }
             $contratos[$fila->nom_contrato_id][] = $fila->tipo_prestacion;
@@ -314,11 +333,12 @@ class ContabilizacionProvisionNomina
             }
             $registros = ContabDocRegistro::where('contab_doc_encabezado_id', $header->id)->where('estado', 'Activo');
             $cxp = CxpMovimiento::where($key);
+            $creditosCxp = (clone $movimientos)->where('tipo_transaccion', 'crear_cxp');
             if ((clone $registros)->count() !== (clone $movimientos)->count()
                 || abs((clone $registros)->sum('valor_debito') - $debito) > 0.001
                 || abs((clone $registros)->sum('valor_credito') + $credito) > 0.001
-                || (clone $cxp)->count() * 2 !== (clone $movimientos)->count()
-                || abs((clone $cxp)->sum('valor_documento') - $debito) > 0.001) {
+                || (clone $cxp)->count() !== (clone $creditosCxp)->count()
+                || abs((clone $cxp)->sum('valor_documento') + (clone $creditosCxp)->sum('valor_credito')) > 0.001) {
                 throw new \RuntimeException('El comprobante no coincide con sus líneas o CxP. Requiere revisión; no se duplicará.');
             }
         }

@@ -7,6 +7,7 @@ use App\Nomina\ConsolidadoPrestacionesSociales;
 use App\Nomina\NomContrato;
 use App\Nomina\Services\ContabilizacionProvisionNomina;
 use App\Nomina\Services\PeriodoPrestaciones;
+use App\Nomina\Services\CierreSemestralPrima;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -183,6 +184,8 @@ class IntegridadProvisionesTest extends TestCase
     {
         ConsolidadoPrestacionesSociales::query()->delete();
         // First employee is valid and will be saved before the second fails.
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 1, 'fecha' => '2026-06-30', 'nom_concepto_id' => 2, 'valor_devengo' => 250000]);
         DB::table('nom_contratos')->where('id', 2)->update(['core_tercero_id' => 1, 'fecha_ingreso' => '2026-08-01']);
         foreach ([1, 2] as $id) {
             DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
@@ -268,8 +271,13 @@ class IntegridadProvisionesTest extends TestCase
             $this->assertEquals(4, ConsolidadoPrestacionesSociales::count());
         }
         DB::table('nom_doc_encabezados')->where('id', 2192)->update(['estado' => 'Anulado']);
-        $preview = (new ConsolidadoPrestacionesController)->generar(new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0]));
-        foreach ($preview as $fila) { $this->assertSame('', $fila->observacion); }
+        try {
+            (new ConsolidadoPrestacionesController)->generar(new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0]));
+            $this->fail('Un documento anulado no respalda el pago del cierre');
+        } catch (RuntimeException $error) {
+            $this->assertContains('no registra pago verificable', $error->getMessage());
+            $this->assertEquals(4, ConsolidadoPrestacionesSociales::count());
+        }
     }
 
     protected function crearLiquidacionMigradaConPagos()
@@ -295,13 +303,14 @@ class IntegridadProvisionesTest extends TestCase
         ConsolidadoPrestacionesSociales::where('nom_contrato_id', 1)->update([
             'fecha_fin_mes' => '2026-05-31', 'estado' => 'Saldo inicial', 'valor_acumulado' => 150
         ]);
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'prima_legal')->update(['valor_acumulado' => 0]);
         DB::table('nom_contratos')->where('id', 1)->update(['fecha_ingreso' => '2026-01-01']);
         $rows = (new ConsolidadoPrestacionesController)->generar(new Request([
             'fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1
         ]));
         $this->assertCount(4, $rows);
         $this->assertEquals(0, ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->sum('valor_consolidado_mes'));
-        $this->assertEquals(600, ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->sum('valor_acumulado'));
+        $this->assertEquals(450, ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->sum('valor_acumulado'));
     }
 
     public function test_base_diaria_usa_el_salario_historico()
@@ -592,6 +601,96 @@ class IntegridadProvisionesTest extends TestCase
     {
         try { $callback(); $this->fail('La solicitud debía rechazarse'); }
         catch (InvalidArgumentException $error) { $this->assertNotEmpty($error->getMessage()); }
+    }
+
+    public function test_generacion_cierra_junio_recalcula_activo_y_julio_arranca_desde_cero()
+    {
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'prima_legal')->update(['valor_acumulado' => 1666667]);
+        DB::table('nom_contratos')->where('id', 1)->update(['fecha_ingreso' => '2026-01-01']);
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 1, 'fecha' => '2026-06-30', 'nom_concepto_id' => 2, 'valor_devengo' => 2456184]);
+        $controller = new ConsolidadoPrestacionesController;
+        $request = new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1]);
+        $controller->generar($request);
+        $prima = ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->where('tipo_prestacion', 'prima_legal')->first();
+        $this->assertEquals(2456184, $prima->valor_pagado_mes);
+        $this->assertEquals(789517, $prima->valor_consolidado_mes);
+        $this->assertEquals(0, $prima->valor_acumulado);
+        $prima->valor_acumulado = -185426;
+        $prima->save();
+        $controller->generar($request);
+        $this->assertEquals(0, $prima->fresh()->valor_acumulado);
+        $this->assertEquals(8, ConsolidadoPrestacionesSociales::count());
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 1, 'fecha' => '2026-07-31', 'nom_concepto_id' => 1]);
+        (new ConsolidadoPrestacionesController)->generar(new Request([
+            'fecha_final_promedios' => '2026-07-30', 'almacenar_registros' => 1]));
+        $julio = ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-07-30')->where('tipo_prestacion', 'prima_legal')->first();
+        $this->assertEquals(0, $julio->valor_acumulado_mes_anterior);
+        $this->assertGreaterThan(0, $julio->valor_consolidado_mes);
+        $this->assertEquals($julio->valor_consolidado_mes, $julio->valor_acumulado);
+    }
+
+    public function test_cierre_semestral_contabiliza_reversion_sin_cxp_negativa_y_permite_reintento()
+    {
+        $cierre = CierreSemestralPrima::calcular(1000, 900, 100);
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'prima_legal')->update(array_merge($cierre,
+            ['valor_acumulado_mes_anterior' => 1000]));
+        $header = $this->servicio()->contabilizar();
+        $this->assertEquals(400, $header->valor_total);
+        $this->assertEquals(0, DB::table('contab_movimientos')->sum('valor_saldo'));
+        $this->assertEquals(3, DB::table('cxp_movimientos')->count());
+        $prima = DB::table('contab_movimientos')->where('detalle_operacion', 'Provisión prima_legal; contrato 1');
+        $this->assertEquals(-100, (clone $prima)->where('contab_cuenta_id', 10)->sum('valor_credito'));
+        $this->assertEquals(100, (clone $prima)->where('contab_cuenta_id', 20)->sum('valor_debito'));
+        $this->assertEquals($header->id, $this->servicio()->contabilizar()->id);
+        $this->assertEquals('ok', $this->servicio()->retirar_contabilizacion('2026-06-30'));
+        $this->assertEquals(0, DB::table('contab_movimientos')->count());
+    }
+
+    public function test_reversion_exige_conciliar_cxp_previa()
+    {
+        $cierre = CierreSemestralPrima::calcular(1000, 900, 100);
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'prima_legal')->update(array_merge($cierre,
+            ['valor_acumulado_mes_anterior' => 1000]));
+        $key = ['core_empresa_id' => 1, 'core_tipo_transaccion_id' => 9,
+            'core_tipo_doc_app_id' => 15, 'consecutivo' => 90];
+        DB::table('nom_contabilizaciones_procesos')->insert(array_merge($key,
+            ['fecha' => '2026-05-30', 'proceso_contabilizado' => 'provision_prestaciones_sociales', 'estado' => 'Activo']));
+        DB::table('cxp_movimientos')->insert(array_merge($key,
+            ['core_tercero_id' => 1, 'detalle' => 'prima_legal', 'saldo_pendiente' => 1000]));
+        try {
+            $this->servicio()->contabilizar();
+            $this->fail('Debe conciliar el auxiliar anterior');
+        } catch (RuntimeException $error) {
+            $this->assertContains('Concilie ese auxiliar', $error->getMessage());
+            $this->assertEquals(1, DB::table('cxp_movimientos')->count());
+            $this->assertEquals(1, DB::table('nom_contabilizaciones_procesos')->count());
+            $this->assertEquals(0, DB::table('contab_movimientos')->count());
+            $this->assertEquals(0, DB::table('contab_doc_encabezados')->count());
+        }
+    }
+
+    public function test_prima_sin_pago_no_borra_el_pasivo_y_revierte_el_lote()
+    {
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+        DB::table('nom_contratos')->where('id', 1)->update(['fecha_ingreso' => '2026-01-01']);
+        try {
+            (new ConsolidadoPrestacionesController)->generar(new Request([
+                'fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1]));
+            $this->fail('No debe eliminar un saldo sin pago');
+        } catch (RuntimeException $error) {
+            $this->assertContains('no registra pago verificable', $error->getMessage());
+            $this->assertEquals(4, ConsolidadoPrestacionesSociales::count());
+            $this->assertEquals(400, ConsolidadoPrestacionesSociales::sum('valor_acumulado'));
+        }
+    }
+
+    public function test_no_contabiliza_saldos_acumulados_negativos()
+    {
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'prima_legal')->update(['valor_acumulado' => -185426]);
+        $this->rechazaSinEscrituras(function () { $this->servicio()->contabilizar(); });
     }
 
     protected function servicio($fecha = '2026-06-30')

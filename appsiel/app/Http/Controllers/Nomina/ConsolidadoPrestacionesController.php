@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Input;
 use Illuminate\Support\Facades\View;
 use App\Nomina\Services\PeriodoPrestaciones;
+use App\Nomina\Services\CierreSemestralPrima;
 use App\Nomina\Services\ContabilizacionProvisionNomina;
 
 class ConsolidadoPrestacionesController extends TransaccionController
@@ -298,6 +299,8 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 }
 
                 $valor_pagado_mes = $this->get_valor_pagado_mes( $limites_mes[0], $limites_mes[1], $empleado->id, $parametros_prestacion->nom_concepto_id, $prestacion );
+                $valor_pagado_real = $valor_pagado_mes;
+                $cierre_semestral_prima = CierreSemestralPrima::corresponde($fecha_final_promedios, $prestacion);
 
                 $valor_acumulado =  $valor_acumulado_mes_anterior - $valor_pagado_mes + $valor_consolidado_mes;
                 $dias_acumulados = 0;
@@ -318,6 +321,14 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $valor_consolidado_mes,
                     $prestacion_liquidada_por_terminacion
                 );
+                if ($cierre_semestral_prima) {
+                    try {
+                        $valores_cierre = CierreSemestralPrima::calcular($valor_acumulado_mes_anterior, $valor_pagado_real, $valor_consolidado_mes);
+                    } catch (\RuntimeException $error) {
+                        throw new \RuntimeException('Contrato #' . $empleado->id . ': ' . $error->getMessage());
+                    }
+                    $valor_consolidado_mes = $valores_cierre['valor_consolidado_mes'];
+                }
                 $valor_pagado_mes = $valores_cierre['valor_pagado_mes'];
                 $valor_acumulado = $valores_cierre['valor_acumulado'];
                 $dias_acumulados = $valores_cierre['dias_acumulados'];
@@ -326,6 +337,9 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $observacion .= ' Soporte: registros de nómina migrada; documentos #' . implode(', #', $soportes_migrados[$prestacion]) . '.';
                 }
 
+                if ($request->almacenar_registros && round($valor_acumulado, 0) < 0) {
+                    throw new \RuntimeException('Contrato #' . $empleado->id . ', ' . $prestacion . ': el acumulado queda negativo (' . round($valor_acumulado, 0) . '). Revise pagos y saldo anterior antes de guardar.');
+                }
                 if ( $request->almacenar_registros )
                 {
                     $consolidado_mes = ConsolidadoPrestacionesSociales::where([
@@ -338,12 +352,12 @@ class ConsolidadoPrestacionesController extends TransaccionController
                         if ($consolidado_mes->estado !== 'Activo') {
                             throw new \RuntimeException('El consolidado #' . $consolidado_mes->id . ' está protegido (' . $consolidado_mes->estado . ').');
                         }
-                        // Se permite actualizar únicamente el cierre por terminación.
+                        // Se permite actualizar el cierre por terminación o el cierre semestral de prima.
                         // Así una reliquidación es idempotente y, si se retira la
                         // prestación, el consolidado recupera el cálculo ordinario.
                         if ( $this->debe_actualizar_consolidado_existente(
                             $consolidado_mes,
-                            $prestacion_liquidada_por_terminacion
+                            $prestacion_liquidada_por_terminacion || $cierre_semestral_prima
                         ) )
                         {
                             $consolidado_mes->valor_acumulado_mes_anterior = round($valor_acumulado_mes_anterior, 0);
@@ -534,9 +548,12 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 $conceptos[] = (int)$id;
             }
         }
-        return (float)NomDocRegistro::where('core_empresa_id', PeriodoPrestaciones::empresa())
-            ->where('nom_contrato_id', $nom_contrato_id)->whereIn('nom_concepto_id', array_unique($conceptos))
-            ->whereBetween('fecha', [$fecha_inicial, $fecha_final])->sum('valor_devengo');
+        return (float)NomDocRegistro::leftJoin('nom_doc_encabezados as pago_doc', 'pago_doc.id', '=', 'nom_doc_registros.nom_doc_encabezado_id')
+            ->where('nom_doc_registros.core_empresa_id', PeriodoPrestaciones::empresa())
+            ->where('nom_doc_registros.nom_contrato_id', $nom_contrato_id)->whereIn('nom_doc_registros.nom_concepto_id', array_unique($conceptos))
+            ->where(function ($query) {
+                $query->whereNull('pago_doc.estado')->orWhereNotIn('pago_doc.estado', ['Anulado', 'Anulada']);
+            })->whereBetween('nom_doc_registros.fecha', [$fecha_inicial, $fecha_final])->sum('nom_doc_registros.valor_devengo');
     }
 
     public function get_registro_consolidado_mes_anterior( $fecha_final_promedios, $prestacion, $nom_contrato_id )
