@@ -84,7 +84,7 @@ class PrestacionesSocialesController extends TransaccionController
                 continue;
             }
 
-            if ( $empleado->clase_contrato == 'por_turnos' ) {
+            if ( in_array($empleado->clase_contrato, ['por_turnos', 'labor_contratada'], true) ) {
                 continue;
             }
 
@@ -174,7 +174,7 @@ class PrestacionesSocialesController extends TransaccionController
         $configuraciones_validadas = [];
 
         foreach ($empleados as $empleado) {
-            if (in_array($empleado->tipo_cotizante, [51]) || $empleado->clase_contrato == 'por_turnos') {
+            if (in_array($empleado->tipo_cotizante, [51]) || in_array($empleado->clase_contrato, ['por_turnos', 'labor_contratada'], true)) {
                 continue;
             }
 

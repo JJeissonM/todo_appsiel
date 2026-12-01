@@ -50,6 +50,9 @@ class ContabilizacionProvisionNomina
 		// Por cada registro se generan dos movimientos contables
 		foreach ( $registros_consolidados as $linea_registro )
 		{
+            if ($linea_registro->contrato->clase_contrato === 'labor_contratada') {
+                throw new \RuntimeException('Contrato #' . $linea_registro->nom_contrato_id . ': Labor contratada no causa prestaciones sociales. Revise los consolidados existentes antes de contabilizar.');
+            }
 			$parametros_prestacion = ParametroLiquidacionPrestacionesSociales::where( [
 					[ 'concepto_prestacion', '=', $linea_registro->tipo_prestacion ],
 					[ 'grupo_empleado_id', '=', $linea_registro->contrato->grupo_empleado_id]

@@ -603,6 +603,57 @@ class IntegridadProvisionesTest extends TestCase
         catch (InvalidArgumentException $error) { $this->assertNotEmpty($error->getMessage()); }
     }
 
+    public function test_labor_contratada_no_genera_prestaciones_con_nomina_ni_por_arrastre()
+    {
+        DB::table('nom_contratos')->where('id', 1)->update(['clase_contrato' => 'labor_contratada']);
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+        $anteriores = DB::table('nom_consolidados_prestaciones_sociales')->get();
+        foreach ([0, 1] as $conNomina) {
+            if ($conNomina) {
+                // Sin fecha histórica compatible ni parámetros: se excluye antes de estas validaciones.
+                DB::table('nom_parametros_liquidacion_prestaciones_sociales')->delete();
+                DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+                    'nom_contrato_id' => 1, 'fecha' => '2026-06-30', 'nom_concepto_id' => 1]);
+            }
+            foreach ([0, 1] as $guardar) {
+                $filas = (new ConsolidadoPrestacionesController)->generar(new Request([
+                    'fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => $guardar]));
+                $this->assertCount(0, $filas);
+                $this->assertEquals($anteriores, DB::table('nom_consolidados_prestaciones_sociales')->get());
+            }
+        }
+        $this->assertEquals(1, DB::table('nom_doc_registros')->count());
+    }
+
+    public function test_labor_contratada_no_bloquea_cierre_de_empleados_normales()
+    {
+        DB::table('nom_contratos')->where('id', 2)->update([
+            'clase_contrato' => 'labor_contratada', 'core_tercero_id' => 1, 'grupo_empleado_id' => 999]);
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 2, 'fecha' => '2026-06-30', 'nom_concepto_id' => 1]);
+        // El contrato normal conserva las cuatro prestaciones y el cierre de prima exige pago real.
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 1, 'fecha' => '2026-06-30', 'nom_concepto_id' => 2, 'valor_devengo' => 250000]);
+        $filas = (new ConsolidadoPrestacionesController)->generar(new Request([
+            'fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0]));
+        $this->assertCount(4, $filas);
+        $this->assertEquals(0, $filas[1]->valor_acumulado);
+        $this->assertEquals(250000, $filas[1]->valor_pagado_mes);
+    }
+
+    public function test_no_contabiliza_consolidados_preexistentes_de_labor_contratada()
+    {
+        DB::table('nom_contratos')->where('id', 1)->update(['clase_contrato' => 'labor_contratada']);
+        try {
+            $this->servicio()->get_lineas_html_movimiento_contable();
+            $this->fail('No debe previsualizar un asiento de prestaciones de Labor contratada');
+        } catch (RuntimeException $error) {
+            $this->assertContains('Labor contratada no causa prestaciones sociales', $error->getMessage());
+        }
+        $this->rechazaSinEscrituras(function () { $this->servicio()->contabilizar(); });
+        $this->assertEquals(400, ConsolidadoPrestacionesSociales::sum('valor_acumulado'));
+    }
+
     public function test_generacion_cierra_junio_recalcula_activo_y_julio_arranca_desde_cero()
     {
         ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
@@ -724,7 +775,7 @@ class IntegridadProvisionesTest extends TestCase
         $tables = [
             'core_empresas' => '',
             'core_terceros' => 'core_empresa_id INTEGER, numero_identificacion TEXT, descripcion TEXT',
-            'nom_contratos' => 'core_tercero_id INTEGER, grupo_empleado_id INTEGER, fecha_ingreso TEXT, contrato_hasta TEXT, estado TEXT, tipo_cotizante TEXT, sueldo REAL',
+            'nom_contratos' => 'clase_contrato TEXT, core_tercero_id INTEGER, grupo_empleado_id INTEGER, fecha_ingreso TEXT, contrato_hasta TEXT, estado TEXT, tipo_cotizante TEXT, sueldo REAL',
             'core_tipos_docs_apps' => 'estado TEXT, prefijo TEXT',
             'sys_tipos_transacciones' => '',
             'core_transaccion_tiene_documento' => 'core_tipo_transaccion_id INTEGER, core_tipo_doc_id INTEGER',

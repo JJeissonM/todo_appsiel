@@ -112,3 +112,11 @@ Si no hay pago identificable y existe saldo por cerrar, el proceso se detiene y 
 Para aplicar: subir el nuevo servicio `CierreSemestralPrima` junto con el controlador, servicio contable y vista modificados. No requiere migración. Previsualizar junio y regenerarlo antes de contabilizar; las primas de junio existentes en estado `Activo` se actualizan sin duplicarlas. Los saldos iniciales y meses contabilizados siguen protegidos. Si junio ya fue contabilizado o existen meses posteriores, se debe revisar el cierre y las dependencias antes de corregirlo; no se reabre automáticamente.
 
 Validación local: **94 pruebas, 468 aserciones** con base SQLite aislada, incluyendo los importes de la imagen, junio/diciembre, recálculo de junio activo, inicio de julio desde cero, rechazo de pagos anulados o ausentes, reversión contable balanceada, reintento, retiro y bloqueo por CxP pendientes. No se desplegó ni se ejecutaron procesos en producción.
+
+## Exclusión de la clase Labor contratada
+
+Los contratos con `nom_contratos.clase_contrato = labor_contratada` se excluyen del cálculo de las cuatro prestaciones antes de revisar parametrización, soportes de terminación y cierre semestral. La exclusión se aplica tanto a contratos con nómina en el mes como a los incorporados por saldos del mes anterior. También se excluyen de la validación previa y del recorrido de liquidación de prestaciones en documentos de nómina.
+
+La generación no borra ni convierte en cero los consolidados históricos de esta clase. Si ya existen consolidados activos, el servicio contable rechaza su previsualización y contabilización con un mensaje específico para que se revisen antes de producir un asiento. No se retiran ni alteran automáticamente movimientos migrados o contabilizados.
+
+Validación ampliada: **98 pruebas, 489 aserciones**. Incluye Labor contratada con y sin nómina, arrastre de saldo inicial intacto, previsualización y almacenamiento sin nuevas prestaciones, lote mixto con contrato normal, ausencia de exigencia de parámetros y rechazo de contabilización de consolidados preexistentes. Cambio exclusivamente local, sin despliegue ni escrituras en producción.

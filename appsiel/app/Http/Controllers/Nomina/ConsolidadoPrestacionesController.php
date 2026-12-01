@@ -144,6 +144,11 @@ class ConsolidadoPrestacionesController extends TransaccionController
             $fecha_final_promedios = $request->fecha_final_promedios;
 
             $empleado = $registro_empleado->contrato;
+            // Esta clase de contrato no causa ninguna de las cuatro prestaciones.
+            // Excluir antes de validar saldos, soportes y cierre semestral.
+            if ($empleado->clase_contrato === 'labor_contratada') {
+                continue;
+            }
             $sin_movimiento = !empty($registro_empleado->sin_movimiento);
             $limites_mes = PeriodoPrestaciones::limites($fecha_final_promedios);
             if (!$empleado->tercero || (int)$empleado->tercero->core_empresa_id !== PeriodoPrestaciones::empresa()) {

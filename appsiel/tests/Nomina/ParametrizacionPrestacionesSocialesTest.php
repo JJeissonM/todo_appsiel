@@ -135,6 +135,15 @@ class ParametrizacionPrestacionesSocialesTest extends TestCase
         $this->assertContains('sábado es día hábil', $parametro->validar_configuracion());
     }
 
+    public function test_labor_contratada_no_exige_parametros_de_liquidacion_de_prestaciones()
+    {
+        $empleado = new NomContrato(['grupo_empleado_id' => 999,
+            'clase_contrato' => 'labor_contratada', 'tipo_cotizante' => '01']);
+        $errores = (new PrestacionesSocialesControllerPrueba())->validar(collect([$empleado]),
+            ['vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'], 'terminacion_contrato');
+        $this->assertSame([], $errores);
+    }
+
     protected function parametro(array $cambios)
     {
         return new ParametroLiquidacionPrestacionesSociales(array_merge([
