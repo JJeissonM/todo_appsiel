@@ -808,9 +808,81 @@ class IntegridadProvisionesTest extends TestCase
         }
     }
 
-    public function test_no_contabiliza_saldos_acumulados_negativos()
+    public function test_vacaciones_negativas_historicas_se_arrastran_y_la_causacion_se_contabiliza()
     {
-        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'prima_legal')->update(['valor_acumulado' => -185426]);
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'vacaciones')->update(['valor_acumulado' => -840278]);
+        DB::table('nom_contratos')->where('id', 1)->update(['fecha_ingreso' => '2026-01-01', 'sueldo' => 2625000]);
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 1, 'fecha' => '2026-06-30', 'nom_concepto_id' => 2, 'valor_devengo' => 250000]);
+        $mayo = DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get();
+        $nomina = DB::table('nom_doc_registros')->orderBy('id')->get();
+        $request = new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0]);
+        $preview = (new ConsolidadoPrestacionesController)->generar($request);
+        $this->assertEquals(-730903, $preview[0]->valor_acumulado);
+        $this->assertContains('Saldo negativo de vacaciones', $preview[0]->observacion);
+        $request->merge(['almacenar_registros' => 1]);
+        (new ConsolidadoPrestacionesController)->generar($request);
+        $junio = ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->where('tipo_prestacion', 'vacaciones')->first();
+        $this->assertEquals(-840278, $junio->valor_acumulado_mes_anterior);
+        $this->assertEquals(0, $junio->valor_pagado_mes);
+        $this->assertEquals(109375, $junio->valor_consolidado_mes);
+        $this->assertEquals(-730903, $junio->valor_acumulado);
+        $header = $this->servicio()->contabilizar();
+        $this->assertEquals($header->id, $this->servicio()->contabilizar()->id);
+        $vacaciones = DB::table('contab_movimientos')->where('detalle_operacion', 'Provisión vacaciones; contrato 1');
+        $this->assertEquals(109375, (clone $vacaciones)->sum('valor_debito'));
+        $this->assertEquals(-109375, (clone $vacaciones)->sum('valor_credito'));
+        $this->assertEquals(0, DB::table('contab_movimientos')->sum('valor_saldo'));
+        $this->assertEquals($mayo, DB::table('nom_consolidados_prestaciones_sociales')
+            ->where('fecha_fin_mes', '2026-05-30')->orderBy('id')->get());
+        $this->assertEquals($nomina, DB::table('nom_doc_registros')->orderBy('id')->get());
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 1, 'fecha' => '2026-07-30', 'nom_concepto_id' => 1]);
+        (new ConsolidadoPrestacionesController)->generar(new Request([
+            'fecha_final_promedios' => '2026-07-30', 'almacenar_registros' => 1]));
+        $julio = ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-07-30')->where('tipo_prestacion', 'vacaciones')->first();
+        $this->assertEquals(-730903, $julio->valor_acumulado_mes_anterior);
+        $this->assertEquals(109375, $julio->valor_consolidado_mes);
+        $this->assertEquals(-621528, $julio->valor_acumulado);
+    }
+
+    public function test_pago_anticipado_vacaciones_permite_saldo_negativo_sin_repetir_el_pago_en_contabilidad()
+    {
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+        DB::table('nom_contratos')->where('id', 1)->update(['fecha_ingreso' => '2026-01-01']);
+        foreach ([[1, 1000000], [2, 250000]] as $pago) {
+            DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+                'nom_contrato_id' => 1, 'fecha' => '2026-06-30', 'nom_concepto_id' => $pago[0], 'valor_devengo' => $pago[1]]);
+        }
+        (new ConsolidadoPrestacionesController)->generar(new Request([
+            'fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1]));
+        $vac = ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->where('tipo_prestacion', 'vacaciones')->first();
+        $this->assertEquals(100, $vac->valor_acumulado_mes_anterior);
+        $this->assertEquals(1000000, $vac->valor_pagado_mes);
+        $this->assertEquals(125000, $vac->valor_consolidado_mes);
+        $this->assertEquals(-874900, $vac->valor_acumulado);
+        $this->servicio()->contabilizar();
+        $lineas = DB::table('contab_movimientos')->where('detalle_operacion', 'Provisión vacaciones; contrato 1');
+        $this->assertEquals(2, (clone $lineas)->count());
+        $this->assertEquals(125000, (clone $lineas)->sum('valor_debito'));
+        $this->assertEquals(-125000, (clone $lineas)->sum('valor_credito'));
+        $this->assertEquals(0, DB::table('contab_movimientos')->sum('valor_saldo'));
+    }
+
+    public function test_no_contabiliza_saldos_acumulados_negativos_de_otras_prestaciones()
+    {
+        foreach (['prima_legal', 'cesantias', 'intereses_cesantias'] as $tipo) {
+            ConsolidadoPrestacionesSociales::where('tipo_prestacion', $tipo)->update(['valor_acumulado' => -185426]);
+            $this->rechazaSinEscrituras(function () { $this->servicio()->contabilizar(); });
+            ConsolidadoPrestacionesSociales::where('tipo_prestacion', $tipo)->update(['valor_acumulado' => 100]);
+        }
+    }
+
+    public function test_vacaciones_con_acumulado_negativo_no_autorizan_provision_mensual_negativa()
+    {
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion', 'vacaciones')->update([
+            'valor_acumulado' => -840278, 'valor_consolidado_mes' => -109375]);
         $this->rechazaSinEscrituras(function () { $this->servicio()->contabilizar(); });
     }
 

@@ -36,7 +36,9 @@
 							$clase_color = 'warning';
 						}
 
-						if ( round($fila->valor_acumulado, 0) < 0 ) { $clase_color = 'danger'; }
+						if ( round($fila->valor_acumulado, 0) < 0 ) {
+                            $clase_color = $fila->tipo_prestacion === 'vacaciones' ? 'warning' : 'danger';
+                        }
 
 						if ( is_null( $fila->tercero ) )
 						{

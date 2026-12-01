@@ -342,7 +342,10 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $observacion .= ' Soporte: registros de nómina migrada; documentos #' . implode(', #', $soportes_migrados[$prestacion]) . '.';
                 }
 
-                if ($request->almacenar_registros && round($valor_acumulado, 0) < 0) {
+                if ($prestacion === 'vacaciones' && round($valor_acumulado, 0) < 0) {
+                    $observacion .= ' Saldo negativo de vacaciones: revisar soporte de anticipos y compensación en meses posteriores.';
+                }
+                if ($request->almacenar_registros && $prestacion !== 'vacaciones' && round($valor_acumulado, 0) < 0) {
                     throw new \RuntimeException('Contrato #' . $empleado->id . ', ' . $prestacion . ': el acumulado queda negativo (' . round($valor_acumulado, 0) . '). Revise pagos y saldo anterior antes de guardar.');
                 }
                 if ( $request->almacenar_registros )

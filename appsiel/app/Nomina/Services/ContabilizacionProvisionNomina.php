@@ -269,7 +269,9 @@ class ContabilizacionProvisionNomina
         $filas = $this->consolidados_del_mes($this->fecha_final_promedios)->get();
         $contratos = [];
         foreach ($filas as $fila) {
-            if (round($fila->valor_acumulado, 0) < 0) {
+            // Las vacaciones anticipadas pueden dejar acumulado negativo;
+            // se contabiliza la causación del mes, no el acumulado.
+            if ($fila->tipo_prestacion !== 'vacaciones' && round($fila->valor_acumulado, 0) < 0) {
                 throw new \RuntimeException('Consolidado #' . $fila->id . ': el saldo acumulado es negativo. Recalcule o concilie antes de contabilizar.');
             }
             if ($fila->estado !== 'Activo') {
