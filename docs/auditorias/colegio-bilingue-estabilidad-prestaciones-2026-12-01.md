@@ -94,3 +94,49 @@ La suite existente de PHPUnit 4.8 no pudo ejecutarse con el PHP 8.3 portátil di
 El orden cronológico mes a mes es necesario por la dependencia del acumulado anterior, pero **no se recomienda ejecutar todavía junio–noviembre en producción**. Antes deben corregirse los controles anteriores, validar los tres contratos, conciliar el saldo inicial de mayo y probar el ciclo completo en una copia aislada: generar, contabilizar, repetir, provocar error, retirar y volver a contabilizar, contrastando encabezado, líneas, movimientos, CxP y estados.
 
 Esta conclusión actualiza la orientación previa de continuar desde junio: la secuencia sigue siendo correcta, pero la revisión del flujo nativo encontró bloqueos de integridad que deben resolverse primero. No hay base para garantizar que un retiro o recálculo preserve automáticamente todos los movimientos migrados.
+
+## Seguimiento: vacaciones de Ana Margarita Méndez Mejía, contrato 19470
+
+Consultas de solo lectura y contraste con los snapshots privados de biaBLE del 1 de diciembre de 2026. El consolidado de mayo, ID 432, está protegido como `Saldo inicial`: anterior -$944.444, pago del mes $0, provisión $104.166 y acumulado -$840.278. Coincide con la fila de vacaciones de `DIFERIDOS_BIABLE.XLS` y con `NMRESUMEN_VLRS_CONSOLIDADOS`, código 01035, período 202605. No es un cambio de signo introducido por la generación de junio.
+
+El respaldo biaBLE contiene esta cadena de vacaciones de 2026:
+
+| Mes | Anterior | Pago | Causación | Acumulado |
+| --- | ---: | ---: | ---: | ---: |
+| Enero | -1.361.111 | 0 | 104.167 | -1.256.944 |
+| Febrero | -1.256.944 | 0 | 104.166 | -1.152.778 |
+| Marzo | -1.152.778 | 0 | 104.167 | -1.048.611 |
+| Abril | -1.048.611 | 0 | 104.167 | -944.444 |
+| Mayo | -944.444 | 0 | 104.166 | -840.278 |
+
+La vista de junio presentada por el usuario agrega $109.375 sin pago de vacaciones y llega a -$730.903. Aritméticamente es correcto, pero requiere resolver el saldo histórico antes de guardar/contabilizar bajo las validaciones actuales. El importe mensual no negativo por sí solo no concilia el acumulado.
+
+Además, para el tercero 441 la cuenta 261020 tiene un saldo inicial **deudor de $14.611.525** en SI 1 del 31 de diciembre de 2025. Las provisiones contabilizadas de enero–mayo acreditan $520.834 y dejan saldo **deudor de $14.090.691** al cierre de mayo. Ese saldo contable tampoco coincide con el consolidado. La revisión no establece que el negativo sea un anticipo válido ni determina un ajuste contable autorizado: deben conciliarse la apertura de vacaciones, días disfrutados/liquidados y documentos históricos de origen.
+
+No se cambió el consolidado protegido de mayo, no se forzó un saldo cero y no se modificaron movimientos de producción.
+
+
+## Seguimiento general: diez negativos de vacaciones en mayo
+
+Se revisaron en producción todos los consolidados negativos de vacaciones del cierre de mayo de 2026, en transacción de solo lectura. Se identificaron diez contratos, por **-$4.056.512**. Todos están protegidos como `Saldo inicial`, coinciden con `DIFERIDOS_BIABLE.XLS` y cumplen la fórmula anterior menos pago más provisión. El negativo ya existe en el saldo anterior de mayo; no lo produce el proceso de junio.
+
+El [detalle de conciliación](soportes/colegio-bilingue-vacaciones-negativas-mayo-2026.csv) incluye por contrato el saldo anterior, pago, provisión, acumulado, referencias de ambas fuentes biaBLE y saldos de apertura y mayo de la cuenta 261020. Los saldos contables se expresan con signo deudor positivo; los consolidados expresan la obligación con signo positivo, por lo que no deben compararse sus signos directamente. Las magnitudes tampoco coinciden para ninguno de los diez casos.
+
+| Contrato | Empleado | Vacaciones acumuladas en mayo |
+| --- | --- | ---: |
+| 19372 | PUMAREJO VALLE MARIA TERESA | $-889.833 |
+| 18580 | GUEVARA BARRANCO JOSE ALFREDO | $-850.000 |
+| 19470 | MENDEZ MEJIA ANA MARGARITA | $-840.278 |
+| 18917 | RODRIGUEZ RODRIGUEZ LUIS ALBERTO | $-320.569 |
+| 19947 | AVILA AROCA MARIA DORIS | $-312.812 |
+| 19161 | GUTIERREZ QUIÑONEZ MARGARITA CECILIA | $-218.750 |
+| 18762 | ROMERO ROMERO JORGE IVAN | $-170.227 |
+| 19832 | RAMOS RAMOS JOHAN EMIRO | $-162.225 |
+| 18862 | ZAMBRANO CORREA EDUIN DAVID | $-145.909 |
+| 19034 | VANEGAS RAMIREZ LUIS CAMILO | $-145.909 |
+
+Nueve acumulados también coinciden con el respaldo SQL de biaBLE. La excepción es el contrato 18580, José Alfredo Guevara Barranco: el Excel conserva -$850.000 y el respaldo SQL muestra -$773.132, diferencia de $76.868. La carga usó el criterio autorizado de conservar el Excel de mayo; no se reemplazó ese saldo por el respaldo SQL.
+
+Siete de estos contratos (18762, 18862, 18917, 19034, 19161, 19832 y 19947) pertenecen a LC 152 y no registran pago de vacaciones en ese documento. Esta relación es consistente con la ausencia de un pago que soporte el cierre, pero no prueba por sí sola anticipos, días pagados en exceso ni errores en las liquidaciones históricas.
+
+La conciliación debe resolver la apertura y el historial de días/pagos de vacaciones y su diferencia con el auxiliar contable. No procede eliminar los negativos, convertirlos en cero o cerrar vacaciones por el solo hecho de pertenecer a LC 152. La validación actual impide guardar y contabilizar consolidados negativos mientras no se concilien. Esta revisión no modificó nómina, consolidados, saldos iniciales ni movimientos de producción y no cambió el código de cálculo.

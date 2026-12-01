@@ -242,6 +242,76 @@ class IntegridadProvisionesTest extends TestCase
         $this->assertEquals(0, DB::table('contab_movimientos')->count());
     }
 
+    public function test_documento_migrado_colectivo_reconoce_cada_contrato_sin_cerrar_prestaciones_ajenas()
+    {
+        // LC 152 tiene 80 contratos, siete sin pago de vacaciones y ningún JSON nativo.
+        // Reproducir el lote con identidades e importes sintéticos.
+        $this->crearLiquidacionMigradaConPagos();
+        DB::table('nom_doc_registros')->delete();
+        $sinVacaciones = [2, 3, 4, 5, 6, 7, 8];
+        for ($id = 1; $id <= 80; $id++) {
+            if ($id > 1) {
+                DB::table('core_terceros')->insert(['id' => 100 + $id, 'core_empresa_id' => 1,
+                    'descripcion' => 'Empleado de prueba ' . $id, 'numero_identificacion' => 100 + $id]);
+                $datos = ['core_tercero_id' => 100 + $id, 'grupo_empleado_id' => 1,
+                    'fecha_ingreso' => '2025-08-04', 'contrato_hasta' => $id % 2 ? '2026-06-03' : '2026-06-21',
+                    'estado' => 'Retirado', 'tipo_cotizante' => '1', 'sueldo' => 3000000,
+                    'clase_contrato' => $id % 3 ? 'normal' : 'MIGRADO'];
+                if ($id == 2) { DB::table('nom_contratos')->where('id', $id)->update($datos); }
+                else { DB::table('nom_contratos')->insert(['id' => $id] + $datos); }
+                $this->consolidados($id);
+                ConsolidadoPrestacionesSociales::where('nom_contrato_id', $id)
+                    ->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+            }
+            foreach ([28 => 'vacaciones', 25 => 'prima_legal', 23 => 'cesantias', 24 => 'intereses_cesantias'] as $concepto => $tipo) {
+                if ($tipo === 'vacaciones' && in_array($id, $sinVacaciones)) { continue; }
+                DB::table('nom_doc_registros')->insert(['nom_doc_encabezado_id' => 2192, 'core_empresa_id' => 1,
+                    'core_tercero_id' => $id == 1 ? 1 : 100 + $id, 'nom_contrato_id' => $id,
+                    'fecha' => '2026-06-15', 'nom_concepto_id' => $concepto, 'valor_devengo' => 1000 + $id]);
+            }
+        }
+        $nominaAntes = DB::table('nom_doc_registros')->orderBy('id')->get();
+        $saldosAntes = DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get();
+        $request = new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1]);
+        foreach ([1, 2] as $reintento) {
+            $filas = (new ConsolidadoPrestacionesController)->generar($request);
+            $this->assertCount(320, $filas);
+            foreach ($filas as $fila) {
+                $noPagada = $fila->tipo_prestacion === 'vacaciones' && in_array($fila->nom_contrato_id, $sinVacaciones);
+                if ($noPagada) {
+                    $this->assertGreaterThan(0, $fila->valor_acumulado);
+                    $this->assertSame('', $fila->observacion);
+                } else {
+                    $this->assertEquals(0, $fila->valor_acumulado);
+                    $this->assertContains('documentos #2192', $fila->observacion);
+                    $this->assertContains('Valor liquidado en nomina: ' . (1000 + $fila->nom_contrato_id), $fila->observacion);
+                }
+            }
+            $this->assertEquals(320, ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->count());
+        }
+        $this->assertEquals($nominaAntes, DB::table('nom_doc_registros')->orderBy('id')->get());
+        $this->assertEquals($saldosAntes, DB::table('nom_consolidados_prestaciones_sociales')
+            ->where('fecha_fin_mes', '2026-05-30')->orderBy('id')->get());
+        $this->assertEquals(0, DB::table('nom_prestaciones_liquidadas')->count());
+        $this->assertEquals(0, DB::table('contab_movimientos')->count());
+
+        // Un empleado ajeno al documento mantiene el control de pago verificable.
+        DB::table('nom_contratos')->insert(['id' => 81, 'core_tercero_id' => 1, 'grupo_empleado_id' => 1,
+            'fecha_ingreso' => '2026-06-01', 'contrato_hasta' => '2027-06-01',
+            'estado' => 'Activo', 'tipo_cotizante' => '1', 'sueldo' => 3000000]);
+        DB::table('nom_doc_registros')->insert(['core_empresa_id' => 1, 'core_tercero_id' => 1,
+            'nom_contrato_id' => 81, 'fecha' => '2026-06-30', 'nom_concepto_id' => 1]);
+        $junioAntes = DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get();
+        try {
+            (new ConsolidadoPrestacionesController)->generar($request);
+            $this->fail('LC 152 no respalda el cierre de contratos sin pagos en ese documento');
+        } catch (RuntimeException $error) {
+            $this->assertContains('Contrato #81', $error->getMessage());
+            $this->assertContains('no registra pago verificable', $error->getMessage());
+            $this->assertEquals($junioAntes, DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get());
+        }
+    }
+
     public function test_liquidacion_migrada_no_cierra_prestaciones_sin_pago()
     {
         $this->crearLiquidacionMigradaConPagos();
