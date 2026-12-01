@@ -151,7 +151,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
             if (!$sin_movimiento && (empty($empleado->fecha_ingreso) || $empleado->fecha_ingreso > $limites_mes[1])) {
                 throw new \RuntimeException('Contrato #' . $empleado->id . ': la fecha de ingreso es posterior a la nómina del mes. Revise el soporte histórico.');
             }
-            $this->validar_soportes_terminacion_migrada($empleado->id, $limites_mes);
+            $soportes_migrados = $this->validar_soportes_terminacion_migrada($empleado, $limites_mes);
             $fecha_fin_trabajo = $fecha_final_promedios;
             if (!empty($empleado->contrato_hasta) && $empleado->contrato_hasta !== '0000-00-00') {
                 $fecha_fin_trabajo = min($fecha_fin_trabajo, $empleado->contrato_hasta);
@@ -310,6 +310,8 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $limites_mes[1]
                 );
 
+                $prestacion_liquidada_por_terminacion = $prestacion_liquidada_por_terminacion || isset($soportes_migrados[$prestacion]);
+
                 $valores_cierre = $this->aplicar_cierre_por_terminacion(
                     $valor_acumulado_mes_anterior,
                     $valor_pagado_mes,
@@ -320,6 +322,9 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 $valor_acumulado = $valores_cierre['valor_acumulado'];
                 $dias_acumulados = $valores_cierre['dias_acumulados'];
                 $observacion = $valores_cierre['observacion'];
+                if (isset($soportes_migrados[$prestacion])) {
+                    $observacion .= ' Soporte: registros de nómina migrada; documentos #' . implode(', #', $soportes_migrados[$prestacion]) . '.';
+                }
 
                 if ( $request->almacenar_registros )
                 {
@@ -396,13 +401,19 @@ class ConsolidadoPrestacionesController extends TransaccionController
         return $lista_consolidados;
     }
 
-    protected function validar_soportes_terminacion_migrada($contratoId, array $limites)
+    protected function validar_soportes_terminacion_migrada(NomContrato $empleado, array $limites)
     {
+        $contratoId = $empleado->id;
+        $cierres = [];
         $documentos = NomDocRegistro::join('nom_doc_encabezados', 'nom_doc_encabezados.id', '=', 'nom_doc_registros.nom_doc_encabezado_id')
             ->where('nom_doc_registros.core_empresa_id', PeriodoPrestaciones::empresa())
             ->where('nom_doc_registros.nom_contrato_id', $contratoId)
             ->whereBetween('nom_doc_registros.fecha', $limites)
             ->where('nom_doc_encabezados.tipo_liquidacion', 'liquidacion_contrato')
+            ->where(function ($query) {
+                $query->whereNull('nom_doc_encabezados.estado')
+                    ->orWhereNotIn('nom_doc_encabezados.estado', ['Anulado', 'Anulada']);
+            })
             ->select('nom_doc_registros.nom_doc_encabezado_id')->distinct()->get();
         foreach ($documentos as $documento) {
             $soportes = PrestacionesLiquidadas::where('nom_contrato_id', $contratoId)
@@ -414,11 +425,43 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     if (isset($prestacion->prestacion)) { $prestaciones[] = $prestacion->prestacion; }
                 }
             }
-            if (!array_intersect($prestaciones, ['vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'])) {
-                throw new \RuntimeException('Contrato #' . $contratoId . ', documento #' . $documento->nom_doc_encabezado_id
-                    . ': liquidación migrada sin soporte estructurado de prestaciones. Homologue el soporte antes de consolidar.');
+            if (array_intersect($prestaciones, ['vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'])) {
+                continue; // El soporte estructurado es autoritativo; no inferir otras prestaciones.
+            }
+            $contexto = 'Contrato #' . $contratoId . ', documento #' . $documento->nom_doc_encabezado_id;
+            if ($soportes->count()) {
+                throw new \RuntimeException($contexto . ': el soporte estructurado de prestaciones es inválido. Revíselo antes de consolidar.');
+            }
+            // biaBLE migró pagos a nom_doc_registros sin crear el JSON del
+            // liquidador nativo. Identificar únicamente modos de prestaciones;
+            // sueldo, transporte, deducciones y consignaciones anuales no prueban un cierre.
+            $modos = [7 => 'vacaciones', 14 => 'prima_legal', 17 => 'cesantias', 16 => 'intereses_cesantias'];
+            $pagos = NomDocRegistro::join('nom_conceptos', 'nom_conceptos.id', '=', 'nom_doc_registros.nom_concepto_id')
+                ->where('nom_doc_registros.core_empresa_id', PeriodoPrestaciones::empresa())
+                ->where('nom_doc_registros.nom_contrato_id', $contratoId)
+                ->where('nom_doc_registros.nom_doc_encabezado_id', $documento->nom_doc_encabezado_id)
+                ->whereBetween('nom_doc_registros.fecha', $limites)
+                ->whereIn('nom_conceptos.modo_liquidacion_id', array_keys($modos))
+                ->select('nom_conceptos.modo_liquidacion_id', 'nom_doc_registros.valor_devengo')->get();
+            $totales = [];
+            foreach ($pagos as $pago) {
+                $tipo = $modos[(int)$pago->modo_liquidacion_id];
+                $totales[$tipo] = (isset($totales[$tipo]) ? $totales[$tipo] : 0) + (float)$pago->valor_devengo;
+            }
+            $positivos = array_filter($totales, function ($valor) { return $valor > 0; });
+            if (!$positivos) {
+                throw new \RuntimeException($contexto . ': liquidación migrada sin soporte verificable de prestaciones. Revise los conceptos y sus pagos antes de consolidar.');
+            }
+            if (empty($empleado->contrato_hasta) || $empleado->contrato_hasta < $limites[0]
+                || $empleado->contrato_hasta > $limites[1] || $empleado->fecha_ingreso > $empleado->contrato_hasta) {
+                throw new \RuntimeException($contexto . ': hay pagos de prestaciones, pero la fecha de terminación del contrato no corresponde al mes. Revise el historial del contrato.');
+            }
+            PeriodoPrestaciones::limites($empleado->contrato_hasta);
+            foreach ($positivos as $tipo => $valor) {
+                $cierres[$tipo][] = $documento->nom_doc_encabezado_id;
             }
         }
+        return $cierres;
     }
 
     protected function aplicar_cierre_por_terminacion(

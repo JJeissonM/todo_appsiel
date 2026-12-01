@@ -14,7 +14,7 @@ Preparado el 1 de diciembre de 2026 para que el usuario realice los commits, el 
 - Se impide continuar silenciosamente sin acumulado anterior cuando corresponde. Los contratos sin nómina arrastran sus consolidados previos sin generar una nueva provisión. No se modifica un mes con consolidados posteriores.
 - Se rechazan ingresos posteriores a la nómina y los intervalos invertidos. Se limita el tiempo al fin de contrato y se usa el salario vigente al corte mediante `salario_para_fecha()`. Si no hay historial salarial, ese método conserva su fallback al sueldo del contrato: no reconstruye salarios faltantes de biaBLE.
 - Los promedios quedan limitados al contrato. Los pagos consideran el concepto configurado y los conceptos con el modo de liquidación correspondiente; no se suman dos veces por aparecer en ambos grupos.
-- Se reconoce `liquidacion_contrato` como terminación cuando existe soporte estructurado en `nom_prestaciones_liquidadas`. Si un documento migrado carece de ese soporte, la generación se detiene con el contrato/documento que requiere homologación. No se crea un cierre supuesto.
+- Se reconoce `liquidacion_contrato` como terminación cuando existe soporte estructurado en `nom_prestaciones_liquidadas`. Si falta el JSON, se admiten pagos identificados por modos de prestación en los registros del documento migrado, del mismo contrato y empresa, con terminación contractual en ese mes. Cada prestación requiere importe neto positivo y queda trazada al documento. Si no hay evidencia verificable, se mantiene el bloqueo; no se crea un JSON ficticio.
 - Los retiros ahora requieren POST y token CSRF. Se actualizaron las dos pantallas y el manejo de solicitudes fallidas. Se corrigieron también la tabla y los filtros de empresa del listado/exportación de procesos contabilizados.
 
 ## Migración aislada
@@ -52,7 +52,7 @@ Agregar la entrada a la configuración de nómina del colegio solo después de v
 El código no corrige datos históricos ni fuerza una conciliación. Se mantienen pendientes los puntos del [informe de estabilidad](auditorias/colegio-bilingue-estabilidad-prestaciones-2026-12-01.md):
 
 1. Resolver con soporte las fechas de los contratos 18602, 19168 y 19411: tienen nómina de junio y fecha actual de ingreso en agosto. No cambiar las fechas por aproximación ni reutilizar otro contrato sin revisar su historia.
-2. Revisar el soporte estructurado de la liquidación migrada de junio y los conceptos manuales de pagos. La generación informará qué contrato/documento impide continuar.
+2. Revisar los conceptos manuales de pagos y las fechas de terminación. La ausencia del JSON en una liquidación migrada ya no bloquea por sí sola si los registros del documento identifican las prestaciones pagadas y la terminación corresponde al mes. Los casos sin evidencia verificable siguen mostrando el contrato/documento que requiere revisión.
 3. Conciliar el acumulado de mayo con el pasivo contable y revisar sus once acumulados negativos. Esta actualización no crea ajustes para eliminar diferencias.
 4. Validar los parámetros de cada grupo, el tercero del encabezado (`contabilidad.tercero_default_cierre_ejercicio`) y los valores calculados contra nómina. El historial salarial puede ser incompleto y este cambio no certifica equivalencia entre las fórmulas nativas y todos los criterios históricos de biaBLE.
 5. En el sistema, avanzar cronológicamente: previsualizar junio, guardar consolidados, previsualizar y guardar contabilización; verificar importes y estados antes de repetir julio, agosto, septiembre, octubre y noviembre. Ante un bloqueo, resolver el dato indicado; no retirar mayo para intentar saltarlo.
@@ -89,3 +89,14 @@ Este cambio de interfaz no requiere una migración adicional. Después de subir 
 php artisan route:clear
 php artisan view:clear
 ```
+
+
+## Corrección del bloqueo del contrato 19041, documento 2192
+
+Se verificó en producción mediante consultas de solo lectura: el documento migrado 2192 tiene estado `Contabilizada`, tipo `liquidacion_contrato` y pagos del contrato 19041 del 15 de junio. El contrato termina el 3 de junio de 2026. Sus registros identifican cesantías por $1.646.595, prima por $1.646.595, intereses por $116.908 y vacaciones por $1.250.000. No hay registros de este documento en `nom_prestaciones_liquidadas`.
+
+La validación anterior exigía ese JSON de forma absoluta y bloqueaba aun cuando la nómina migrada sí contenía soporte identificable. Se corrigió para usar esos registros como evidencia de cierre de cada prestación, con la misma regla de cierre ya aplicada a las terminaciones nativas y una observación que identifica el documento migrado y el valor liquidado en nómina. No se altera el pago de origen ni se crea una homologación permanente.
+
+El reconocimiento alternativo exige documento de tipo `liquidacion_contrato` no anulado, contrato y empresa coincidentes, pagos dentro del mes, modos inequívocos (7 vacaciones, 14 prima, 17 cesantías pagadas, 16 intereses) e importe neto positivo por prestación. No usa sueldo, descuentos ni consignaciones anuales como prueba de cierre. Un soporte JSON existente sigue siendo autoritativo; si es inválido se exige corregirlo en lugar de sustituirlo mediante inferencia.
+
+Las pruebas reproducen los importes del caso, pagos separados en varias líneas, ausencia de JSON, conservación de nómina y mayo, pagos de solo una prestación y rechazo de fechas de terminación incompatibles. Esta corrección es exclusivamente de código; no se escribieron datos en producción ni se ejecutaron los procesos mensuales. Los bloqueos independientes sobre los tres contratos con ingreso en agosto permanecen vigentes.

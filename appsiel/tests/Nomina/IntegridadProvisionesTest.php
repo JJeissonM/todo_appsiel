@@ -212,8 +212,81 @@ class IntegridadProvisionesTest extends TestCase
             $this->fail('No debe asumir un cierre sin soporte');
         } catch (RuntimeException $error) {
             $this->assertContains('documento #99', $error->getMessage());
-            $this->assertContains('sin soporte estructurado', $error->getMessage());
+            $this->assertContains('sin soporte verificable', $error->getMessage());
             $this->assertEquals(0, ConsolidadoPrestacionesSociales::count());
+        }
+    }
+
+    public function test_liquidacion_migrada_reconoce_pagos_reales_sin_crear_json_ni_modificar_nomina()
+    {
+        $this->crearLiquidacionMigradaConPagos();
+        $controller = new ConsolidadoPrestacionesController;
+        $nominaAntes = DB::table('nom_doc_registros')->orderBy('id')->get();
+        $preview = $controller->generar(new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0]));
+        $this->assertCount(4, $preview);
+        $pagados = ['vacaciones' => 1250000, 'prima_legal' => 1646595, 'cesantias' => 1646595, 'intereses_cesantias' => 116908];
+        foreach ($preview as $fila) {
+            $this->assertEquals(0, $fila->valor_acumulado);
+            $this->assertContains('Valor liquidado en nomina: ' . $pagados[$fila->tipo_prestacion], $fila->observacion);
+            $this->assertContains('documentos #2192', $fila->observacion);
+        }
+        $this->assertEquals(4, ConsolidadoPrestacionesSociales::count());
+        $controller->generar(new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1]));
+        $this->assertEquals(4, ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '2026-06-30')->count());
+        $this->assertEquals(4, ConsolidadoPrestacionesSociales::where('estado', 'Saldo inicial')->count());
+        $this->assertEquals(0, DB::table('nom_prestaciones_liquidadas')->count());
+        $this->assertEquals($nominaAntes, DB::table('nom_doc_registros')->orderBy('id')->get());
+        $this->assertEquals(0, DB::table('contab_movimientos')->count());
+    }
+
+    public function test_liquidacion_migrada_no_cierra_prestaciones_sin_pago()
+    {
+        $this->crearLiquidacionMigradaConPagos();
+        DB::table('nom_doc_registros')->where('nom_concepto_id', '<>', 25)->delete();
+        $preview = (new ConsolidadoPrestacionesController)->generar(new Request([
+            'fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0
+        ]));
+        foreach ($preview as $fila) {
+            if ($fila->tipo_prestacion === 'prima_legal') {
+                $this->assertEquals(0, $fila->valor_acumulado);
+            } else {
+                $this->assertGreaterThan(0, $fila->valor_acumulado);
+                $this->assertSame('', $fila->observacion);
+            }
+        }
+    }
+
+    public function test_liquidacion_migrada_exige_terminacion_en_el_mes_y_rechaza_documentos_anulados()
+    {
+        $this->crearLiquidacionMigradaConPagos();
+        DB::table('nom_contratos')->where('id', 1)->update(['contrato_hasta' => '2027-06-01']);
+        try {
+            (new ConsolidadoPrestacionesController)->generar(new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 1]));
+            $this->fail('No debe deducir un retiro por un pago aislado');
+        } catch (RuntimeException $error) {
+            $this->assertContains('fecha de terminación', $error->getMessage());
+            $this->assertEquals(4, ConsolidadoPrestacionesSociales::count());
+        }
+        DB::table('nom_doc_encabezados')->where('id', 2192)->update(['estado' => 'Anulado']);
+        $preview = (new ConsolidadoPrestacionesController)->generar(new Request(['fecha_final_promedios' => '2026-06-30', 'almacenar_registros' => 0]));
+        foreach ($preview as $fila) { $this->assertSame('', $fila->observacion); }
+    }
+
+    protected function crearLiquidacionMigradaConPagos()
+    {
+        DB::table('nom_contratos')->where('id', 1)->update([
+            'fecha_ingreso' => '2025-08-04', 'contrato_hasta' => '2026-06-03', 'estado' => 'Retirado'
+        ]);
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes' => '2026-05-30', 'estado' => 'Saldo inicial']);
+        DB::table('nom_doc_encabezados')->insert(['id' => 2192, 'tipo_liquidacion' => 'liquidacion_contrato', 'estado' => 'Contabilizada']);
+        foreach ([28 => [7, 'vacaciones'], 25 => [14, 'prima_legal'], 23 => [17, 'cesantias'], 24 => [16, 'intereses_cesantias']] as $id => $datos) {
+            DB::table('nom_conceptos')->insert(['id' => $id, 'modo_liquidacion_id' => $datos[0]]);
+            DB::table('nom_parametros_liquidacion_prestaciones_sociales')->where('concepto_prestacion', $datos[1])->update(['nom_concepto_id' => $id]);
+        }
+        foreach ([[28,1250000], [25,244557], [25,1402038], [23,244557], [23,1402038], [24,45404], [24,71504]] as $pago) {
+            DB::table('nom_doc_registros')->insert(['nom_doc_encabezado_id' => 2192, 'core_empresa_id' => 1,
+                'core_tercero_id' => 1, 'nom_contrato_id' => 1, 'fecha' => '2026-06-15',
+                'nom_concepto_id' => $pago[0], 'valor_devengo' => $pago[1]]);
         }
     }
 
@@ -567,7 +640,7 @@ class IntegridadProvisionesTest extends TestCase
             'cxp_movimientos' => 'core_tipo_transaccion_id INTEGER, core_tipo_doc_app_id INTEGER, consecutivo INTEGER, core_empresa_id INTEGER, core_tercero_id INTEGER, fecha TEXT, fecha_vencimiento TEXT, creado_por TEXT, modificado_por TEXT, estado TEXT, valor_documento REAL, valor_pagado REAL, saldo_pendiente REAL, detalle TEXT',
             'cxp_abonos' => 'core_empresa_id INTEGER, doc_cxp_transacc_id INTEGER, doc_cxp_tipo_doc_id INTEGER, doc_cxp_consecutivo INTEGER',
             'nom_doc_registros' => 'nom_doc_encabezado_id INTEGER, core_empresa_id INTEGER, core_tercero_id INTEGER, nom_contrato_id INTEGER, nom_concepto_id INTEGER, fecha TEXT, novedad_tnl_id INTEGER, valor_devengo REAL DEFAULT 0, valor_deduccion REAL DEFAULT 0, cantidad_horas REAL DEFAULT 0',
-            'nom_doc_encabezados' => 'tipo_liquidacion TEXT',
+            'nom_doc_encabezados' => 'tipo_liquidacion TEXT, estado TEXT',
             'nom_prestaciones_liquidadas' => 'nom_doc_encabezado_id INTEGER, nom_contrato_id INTEGER, fecha_final_promedios TEXT, prestaciones_liquidadas TEXT',
             'nom_agrupaciones_conceptos' => 'core_empresa_id INTEGER',
             'nom_conceptos' => 'modo_liquidacion_id INTEGER, forma_parte_basico INTEGER',
