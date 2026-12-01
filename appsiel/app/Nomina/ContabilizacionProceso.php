@@ -27,6 +27,26 @@ class ContabilizacionProceso extends Model
         return $this->belongsTo('App\Core\TipoDocApp', 'core_tipo_doc_app_id');
     }
 
+    public static function opciones_contabilizados($proceso)
+    {
+        $registros = static::join('contab_doc_encabezados as documento', function ($join) {
+            $join->on('documento.core_empresa_id', '=', 'nom_contabilizaciones_procesos.core_empresa_id')
+                ->on('documento.core_tipo_transaccion_id', '=', 'nom_contabilizaciones_procesos.core_tipo_transaccion_id')
+                ->on('documento.core_tipo_doc_app_id', '=', 'nom_contabilizaciones_procesos.core_tipo_doc_app_id')
+                ->on('documento.consecutivo', '=', 'nom_contabilizaciones_procesos.consecutivo');
+        })->where('nom_contabilizaciones_procesos.core_empresa_id', Auth::user()->empresa_id)
+            ->where('nom_contabilizaciones_procesos.proceso_contabilizado', $proceso)
+            ->where('nom_contabilizaciones_procesos.estado', 'Activo')->where('documento.estado', 'Activo')
+            ->select('nom_contabilizaciones_procesos.*')->with('tipo_documento_app')
+            ->orderBy('nom_contabilizaciones_procesos.fecha', 'DESC')->get();
+        $opciones = ['' => 'Seleccione el documento contabilizado'];
+        foreach ($registros as $registro) {
+            $prefijo = $registro->tipo_documento_app ? $registro->tipo_documento_app->prefijo : '';
+            $opciones[$registro->id] = $prefijo . ' ' . $registro->consecutivo . ' — ' . $registro->fecha;
+        }
+        return $opciones;
+    }
+
     public static function consultar_registros($nro_registros, $search)
     {
         return ContabilizacionProceso::leftJoin('core_tipos_docs_apps', 'core_tipos_docs_apps.id', '=', 'nom_contabilizaciones_procesos.core_tipo_doc_app_id')

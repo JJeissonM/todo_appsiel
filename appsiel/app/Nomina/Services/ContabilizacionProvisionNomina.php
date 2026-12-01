@@ -448,12 +448,15 @@ class ContabilizacionProvisionNomina
 	}
 
 
-    public function retirar_contabilizacion($fecha)
+    public function retirar_contabilizacion($fecha, $procesoId = null)
     {
         PeriodoPrestaciones::cierre($fecha);
-        return PeriodoPrestaciones::ejecutar(function () use ($fecha) {
+        return PeriodoPrestaciones::ejecutar(function () use ($fecha, $procesoId) {
             $proceso = $this->get_estado($fecha);
             if (!$proceso) { return 'NO hay registros de contabilización de provisiones.'; }
+            if ($procesoId !== null && (int)$proceso->id !== (int)$procesoId) {
+                throw new \RuntimeException('La contabilización seleccionada cambió. Actualice la página antes de retirar.');
+            }
             $header = $this->get_document_header($proceso->core_tipo_transaccion_id,
                 $proceso->core_tipo_doc_app_id, $proceso->consecutivo);
             if (!$header || $header->documento_soporte !== 'PROV-NOM-SISTEMA-' . substr($fecha, 0, 7)) {

@@ -45,3 +45,6 @@
 		</table>
 	</div>
 </div>
+@if($accion === 'validar')
+    @include('nomina.procesos.incluir.opcion_contabilizada_mensual')
+@endif

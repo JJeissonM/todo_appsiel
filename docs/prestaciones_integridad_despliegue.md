@@ -72,3 +72,20 @@ php vendor/phpunit/phpunit/phpunit --no-configuration \
 ```
 
 El bootstrap aislado no carga `.env` y conecta exclusivamente a SQLite en memoria. En esta sesión se utilizó PHP 8.3 portátil con adaptaciones temporales, fuera del repositorio, para `each()` de PHPUnit 4 y el tratamiento de `DateTime::getLastErrors()` de Carbon antiguo. No se modificaron `vendor/` ni las dependencias del proyecto. Debe repetirse la validación con el runtime del servidor antes del despliegue.
+
+## Interfaz de contabilización y retiro: prestaciones y PILA
+
+Ambas pantallas usan un formulario de contabilización en la columna izquierda y otro de retiro en la derecha. En móvil se apilan. Cada formulario valida y envía exclusivamente sus campos, con token CSRF propio. El retiro selecciona un registro contabilizado concreto, requiere confirmación y no depende de la fecha, tipo de documento u opción de previsualización de la izquierda.
+
+El servidor verifica el ID seleccionado, empresa, tipo de proceso, estado y existencia de encabezado activo. No acepta campos de contabilización en la solicitud de retiro. Los dos retiros son POST; se conserva la fecha opcional de la ruta anterior, pero debe coincidir con el documento elegido. El selector se actualiza al contabilizar o retirar. Mientras una solicitud está pendiente se bloquean ambas acciones para evitar cruces.
+
+En PILA se añadió transacción/bloqueo para las solicitudes de escritura del controlador, rechazo de lotes con errores o sin aportes y validación del balance. Su encabezado guarda el total; el retiro anula el encabezado real y sus líneas, y rechaza CxP con pagos. No se cambiaron las fórmulas de aportes.
+
+Validación ampliada: **84 pruebas, 368 aserciones**, incluyendo PILA, validación independiente de ambas acciones, selección por empresa/proceso, rutas POST con y sin fecha, CSRF y HTML renderizado de los dos formularios. No se hizo una inspección visual en navegador ni se ejecutaron acciones en producción.
+
+Este cambio de interfaz no requiere una migración adicional. Después de subir conjuntamente vistas, rutas, controladores, modelos y servicios, limpiar las cachés de rutas y vistas desde `appsiel/`:
+
+```bash
+php artisan route:clear
+php artisan view:clear
+```

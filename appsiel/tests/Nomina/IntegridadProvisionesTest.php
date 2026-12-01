@@ -34,6 +34,8 @@ class IntegridadProvisionesTest extends TestCase
                 'contrato_hasta' => '2027-06-01', 'estado' => 'Activo', 'tipo_cotizante' => '1', 'sueldo' => 3000000]
         ]);
         DB::table('core_tipos_docs_apps')->insert(['id' => 15, 'estado' => 'Activo', 'prefijo' => 'NI']);
+        DB::table('sys_tipos_transacciones')->insert(['id' => 9]);
+        DB::table('core_transaccion_tiene_documento')->insert(['core_tipo_transaccion_id' => 9, 'core_tipo_doc_id' => 15]);
         DB::table('contab_cuentas')->insert([
             ['id' => 10, 'core_empresa_id' => 1, 'codigo' => '510530', 'descripcion' => 'Gasto', 'estado' => 'Activo'],
             ['id' => 20, 'core_empresa_id' => 1, 'codigo' => '261005', 'descripcion' => 'Pasivo', 'estado' => 'Activo']
@@ -344,12 +346,15 @@ class IntegridadProvisionesTest extends TestCase
         $this->app->instance('env', 'local');
         $verifier = new App\Http\Middleware\VerifyCsrfToken($this->app,
             new Illuminate\Encryption\Encrypter(str_repeat('x', 32), 'AES-256-CBC'));
-        foreach (['nom_retirar_consolidado_prestaciones', 'nom_retirar_contabilizacion_provision_nomina'] as $url) {
+        foreach (['nom_retirar_consolidado_prestaciones', 'nom_retirar_contabilizacion_provision_nomina', 'nom_retirar_contabilizacion_pila'] as $url) {
             $path = '/' . $url . '/2026-06-30';
             try { $router->getRoutes()->match(Request::create($path, 'GET')); $this->fail('GET debe estar bloqueado'); }
             catch (Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException $error) { $this->assertTrue(true); }
             $request = Request::create($path, 'POST');
             $router->getRoutes()->match($request);
+            if ($url !== 'nom_retirar_consolidado_prestaciones') {
+                $this->assertContains('POST', $router->getRoutes()->match(Request::create('/' . $url, 'POST'))->methods());
+            }
             $session = $this->app['session']->driver();
             $session->put('_token', 'token-valido');
             $request->setSession($session);
@@ -360,6 +365,160 @@ class IntegridadProvisionesTest extends TestCase
             $this->assertEquals('ok', $response->getContent());
         }
         $this->app->instance('env', 'testing');
+    }
+
+    public function test_validacion_de_contabilizar_exige_sus_campos_y_rechaza_la_seleccion_de_retiro()
+    {
+        $valido = ['fecha_final_promedios' => '2026-06-30', 'core_tipo_doc_app_id' => 15, 'almacenar_registros' => 0];
+        App\Nomina\Services\ValidacionContabilizacionMensual::contabilizar(new Request($valido));
+        $this->assertTrue(true);
+        foreach (['fecha_final_promedios', 'core_tipo_doc_app_id', 'almacenar_registros'] as $campo) {
+            $datos = $valido; unset($datos[$campo]);
+            $this->rechazaValidacionMensual(function () use ($datos) {
+                App\Nomina\Services\ValidacionContabilizacionMensual::contabilizar(new Request($datos));
+            });
+        }
+        $valido['contabilizacion_proceso_id'] = 5;
+        $this->rechazaValidacionMensual(function () use ($valido) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::contabilizar(new Request($valido));
+        });
+    }
+
+    public function test_contabilizacion_rechaza_tipo_ajeno_inactivo_fecha_invalida_y_opcion_invalida()
+    {
+        $datos = ['fecha_final_promedios' => '2026-06-30', 'core_tipo_doc_app_id' => 15, 'almacenar_registros' => 0];
+        foreach ([['fecha_final_promedios', '2026-06-10'], ['fecha_final_promedios', '2026-02-30'],
+            ['almacenar_registros', 'retirar'], ['core_tipo_doc_app_id', 999]] as $cambio) {
+            $invalido = array_merge($datos, [$cambio[0] => $cambio[1]]);
+            $this->rechazaValidacionMensual(function () use ($invalido) {
+                App\Nomina\Services\ValidacionContabilizacionMensual::contabilizar(new Request($invalido));
+            });
+        }
+        DB::table('core_transaccion_tiene_documento')->delete();
+        $this->rechazaValidacionMensual(function () use ($datos) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::contabilizar(new Request($datos));
+        });
+        DB::table('core_transaccion_tiene_documento')->insert(['core_tipo_transaccion_id' => 9, 'core_tipo_doc_id' => 15]);
+        DB::table('core_tipos_docs_apps')->update(['estado' => 'Inactivo']);
+        $this->rechazaValidacionMensual(function () use ($datos) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::contabilizar(new Request($datos));
+        });
+    }
+
+    public function test_retiro_solo_requiere_su_documento_y_rechaza_proceso_empresa_y_campos_ajenos()
+    {
+        $this->servicio()->contabilizar();
+        $id = DB::table('nom_contabilizaciones_procesos')->value('id');
+        $request = new Request(['contabilizacion_proceso_id' => $id]);
+        $proceso = App\Nomina\Services\ValidacionContabilizacionMensual::retirar($request, 'provision_prestaciones_sociales');
+        $this->assertEquals($id, $proceso->id);
+        foreach ([[], ['contabilizacion_proceso_id' => 999], ['contabilizacion_proceso_id' => $id, 'almacenar_registros' => 0]] as $datos) {
+            $this->rechazaValidacionMensual(function () use ($datos) {
+                App\Nomina\Services\ValidacionContabilizacionMensual::retirar(new Request($datos), 'provision_prestaciones_sociales');
+            });
+        }
+        $this->rechazaValidacionMensual(function () use ($request) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::retirar($request, 'planilla_integrada');
+        });
+        $this->rechazaValidacionMensual(function () use ($request) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::retirar($request, 'provision_prestaciones_sociales', '2026-07-30');
+        });
+        Auth::setUser(new GenericUser(['id' => 2, 'empresa_id' => 2, 'email' => 'otra@example.test']));
+        $this->rechazaValidacionMensual(function () use ($request) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::retirar($request, 'provision_prestaciones_sociales');
+        });
+    }
+
+    public function test_selector_retiro_filtra_empresa_proceso_y_encabezados_activos()
+    {
+        $this->servicio()->contabilizar();
+        $opciones = App\Nomina\ContabilizacionProceso::opciones_contabilizados('provision_prestaciones_sociales');
+        $this->assertCount(2, $opciones);
+        $this->assertCount(1, App\Nomina\ContabilizacionProceso::opciones_contabilizados('planilla_integrada'));
+        DB::table('contab_doc_encabezados')->update(['estado' => 'Anulado']);
+        $this->assertCount(1, App\Nomina\ContabilizacionProceso::opciones_contabilizados('provision_prestaciones_sociales'));
+        $id = DB::table('nom_contabilizaciones_procesos')->value('id');
+        $this->rechazaValidacionMensual(function () use ($id) {
+            App\Nomina\Services\ValidacionContabilizacionMensual::retirar(new Request([
+                'contabilizacion_proceso_id' => $id
+            ]), 'provision_prestaciones_sociales');
+        });
+    }
+
+    public function test_retiro_pila_identifica_documento_y_anula_su_encabezado_real()
+    {
+        $header = $this->servicio()->contabilizar();
+        DB::table('nom_contabilizaciones_procesos')->update(['proceso_contabilizado' => 'planilla_integrada']);
+        $id = DB::table('nom_contabilizaciones_procesos')->value('id');
+        $request = new Request(['contabilizacion_proceso_id' => $id]);
+        $resultado = PeriodoPrestaciones::ejecutar(function () use ($request) {
+            $registro = App\Nomina\Services\ValidacionContabilizacionMensual::retirar($request, 'planilla_integrada');
+            return (new App\Nomina\Services\ContabilizacionPilaNomina(0, 0))->retirar_contabilizacion($registro->fecha, $registro->id);
+        });
+        $this->assertEquals('ok', $resultado);
+        $this->assertEquals('Anulado', DB::table('contab_doc_encabezados')->where('id', $header->id)->value('estado'));
+        $this->assertEquals(0, DB::table('contab_movimientos')->count());
+        $this->assertEquals(0, DB::table('nom_contabilizaciones_procesos')->count());
+    }
+
+    public function test_contabilizar_pila_sin_aportes_no_guarda_un_proceso_vacio()
+    {
+        DB::statement('CREATE TABLE nom_pila_planillas_generadas (id INTEGER PRIMARY KEY, fecha_final_mes TEXT)');
+        DB::statement('CREATE TABLE nom_pila_datos_empresa (id INTEGER PRIMARY KEY)');
+        $respuesta = (new App\Http\Controllers\Nomina\ContabilizacionPilaController)->contabilizar(new Request([
+            'fecha_final_promedios' => '2026-06-30', 'core_tipo_doc_app_id' => 15, 'almacenar_registros' => 1
+        ]));
+        $this->assertContains('No hay aportes pendientes', $respuesta);
+        $this->assertEquals(0, DB::table('nom_contabilizaciones_procesos')->count());
+        $this->assertEquals(0, DB::table('contab_doc_encabezados')->count());
+    }
+
+    public function test_encabezado_pila_guarda_total_sin_modificar_la_primera_partida()
+    {
+        $servicio = new App\Nomina\Services\ContabilizacionPilaNomina('2026-06-30', 15);
+        $partida = (object)['core_tipo_transaccion_id' => 9, 'core_tipo_doc_app_id' => 15,
+            'core_empresa_id' => 1, 'fecha' => '2026-06-30', 'estado' => 'Activo',
+            'creado_por' => 'prueba@example.test', 'consecutivo' => 0];
+        $servicio->movimiento_contabilizar = collect([$partida]);
+        $servicio->valor_debito_total = 100;
+        $header = $servicio->crear_encabezado_documento_contable(123);
+        $this->assertEquals(100, $header->valor_total);
+        $this->assertEquals(123, $header->consecutivo);
+        $this->assertEquals(0, $partida->consecutivo);
+    }
+
+    public function test_formularios_renderizados_no_comparten_campos_requeridos()
+    {
+        $this->app->register('Collective\Html\HtmlServiceProvider');
+        if (!class_exists('Form', false)) { class_alias('Collective\Html\FormFacade', 'Form'); }
+        $dir = sys_get_temp_dir() . '/appsiel-vistas-mensuales-' . uniqid();
+        mkdir($dir, 0700);
+        config(['view.compiled' => $dir]);
+        try {
+            $html = Illuminate\Support\Facades\View::make('nomina.procesos.incluir.formulario_contabilizacion_mensual', [
+                'url_contabilizar' => 'nom_contabilizar_pila', 'url_retirar' => 'nom_retirar_contabilizacion_pila',
+                'proceso' => 'planilla_integrada'
+            ])->render();
+            $doc = new DOMDocument;
+            @$doc->loadHTML('<?xml encoding="utf-8" ?>' . $html);
+            $xpath = new DOMXPath($doc);
+            $this->assertEquals(2, $xpath->query('//form')->length);
+            $this->assertEquals(1, $xpath->query('//form[@id="formulario_retirar"]//input[@name="_token"]')->length);
+            $this->assertEquals(1, $xpath->query('//form[@id="formulario_contabilizar"]//input[@name="_token"]')->length);
+            $this->assertEquals(3, $xpath->query('//form[@id="formulario_contabilizar"]//*[@required]')->length);
+            $this->assertEquals(0, $xpath->query('//form[@id="formulario_retirar"]//*[@name="fecha_final_promedios" or @name="core_tipo_doc_app_id" or @name="almacenar_registros"]')->length);
+            $this->assertEquals(0, $xpath->query('//form[@id="formulario_contabilizar"]//*[@name="contabilizacion_proceso_id"]')->length);
+            $this->assertEquals(1, $xpath->query('//form[@id="formulario_retirar"]//select[@name="contabilizacion_proceso_id"]')->length);
+        } finally {
+            foreach (glob($dir . '/*') as $file) { unlink($file); }
+            rmdir($dir);
+        }
+    }
+
+    protected function rechazaValidacionMensual(Closure $callback)
+    {
+        try { $callback(); $this->fail('La solicitud debía rechazarse'); }
+        catch (InvalidArgumentException $error) { $this->assertNotEmpty($error->getMessage()); }
     }
 
     protected function servicio($fecha = '2026-06-30')
@@ -395,6 +554,8 @@ class IntegridadProvisionesTest extends TestCase
             'core_terceros' => 'core_empresa_id INTEGER, numero_identificacion TEXT, descripcion TEXT',
             'nom_contratos' => 'core_tercero_id INTEGER, grupo_empleado_id INTEGER, fecha_ingreso TEXT, contrato_hasta TEXT, estado TEXT, tipo_cotizante TEXT, sueldo REAL',
             'core_tipos_docs_apps' => 'estado TEXT, prefijo TEXT',
+            'sys_tipos_transacciones' => '',
+            'core_transaccion_tiene_documento' => 'core_tipo_transaccion_id INTEGER, core_tipo_doc_id INTEGER',
             'core_consecutivos_documentos' => 'core_empresa_id INTEGER, core_documento_app_id INTEGER, consecutivo_actual INTEGER',
             'contab_cuentas' => 'core_empresa_id INTEGER, codigo TEXT, descripcion TEXT, estado TEXT',
             'nom_parametros_liquidacion_prestaciones_sociales' => 'concepto_prestacion TEXT, grupo_empleado_id INTEGER, contab_cuenta_db_id INTEGER, contab_cuenta_cr_id INTEGER, nom_concepto_id INTEGER, nom_agrupacion_id INTEGER, base_liquidacion TEXT, dias_a_liquidar REAL',

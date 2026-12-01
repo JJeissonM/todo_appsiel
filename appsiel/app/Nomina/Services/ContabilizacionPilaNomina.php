@@ -5,6 +5,7 @@ namespace App\Nomina\Services;
 use App\Contabilidad\ContabCuenta;
 use App\Contabilidad\ContabMovimiento;
 use App\Contabilidad\ContabDocEncabezado;
+use App\Contabilidad\ContabDocRegistro;
 use App\Core\Tercero;
 
 use App\CxP\CxpMovimiento;
@@ -341,7 +342,11 @@ class ContabilizacionPilaNomina
 	{
 		$movimiento_contabilizar = $this->movimiento_contabilizar;
 
-		$datos_encabezado_doc = $movimiento_contabilizar->first();
+		$datos_encabezado_doc = clone $movimiento_contabilizar->first();
+        $datos_encabezado_doc->valor_total = $this->valor_debito_total;
+        $datos_encabezado_doc->codigo_referencia_tercero = '';
+        $datos_encabezado_doc->documento_soporte = 'PILA-' . substr($this->fecha_final_promedios, 0, 7);
+        $datos_encabezado_doc->modificado_por = '';
 
 		$datos_encabezado_doc->core_tercero_id = (int)config('contabilidad.tercero_default_cierre_ejercicio');
 
@@ -402,15 +407,12 @@ class ContabilizacionPilaNomina
 		}
 	}
 
-	public function get_estado( $fecha )
-	{
-		return ContabilizacionProceso::where( [
-												[ 'fecha', '=', $fecha ],
-												[ 'proceso_contabilizado', '=', 'planilla_integrada' ]
-											])
-										->get()
-										->first();
-	}
+	public function get_estado($fecha)
+    {
+        return ContabilizacionProceso::where('core_empresa_id', PeriodoPrestaciones::empresa())
+            ->where('proceso_contabilizado', 'planilla_integrada')
+            ->whereBetween('fecha', PeriodoPrestaciones::limites($fecha))->first();
+    }
 
 	public function get_document_header( $core_tipo_transaccion_id, $core_tipo_doc_app_id, $consecutivo  )
 	{
@@ -423,14 +425,12 @@ class ContabilizacionPilaNomina
 										->first();
 	}
 
-	public function retirar_contabilizacion( $fecha )
-	{
-		$encabezado_doc = ContabilizacionProceso::where( [
-															[ 'fecha', '=', $fecha ],
-															[ 'proceso_contabilizado', '=', 'planilla_integrada' ]
-														])
-													->get()
-													->first();
+	public function retirar_contabilizacion($fecha, $procesoId = null)
+    {
+        $query = ContabilizacionProceso::where('core_empresa_id', PeriodoPrestaciones::empresa())
+            ->where('proceso_contabilizado', 'planilla_integrada')->where('fecha', $fecha);
+        if ($procesoId !== null) { $query->where('id', $procesoId); }
+        $encabezado_doc = $query->first();
 
 		if( is_null( $encabezado_doc ) )
         {
@@ -455,7 +455,19 @@ class ContabilizacionPilaNomina
             return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxP.';
         }
 
+        if (CxpMovimiento::where($array_wheres2)->where('valor_pagado', '<>', 0)->exists()) {
+            return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxP.';
+        }
+        $documentoContable = $this->get_document_header($encabezado_doc->core_tipo_transaccion_id,
+            $encabezado_doc->core_tipo_doc_app_id, $encabezado_doc->consecutivo);
+        if (!$documentoContable || $documentoContable->estado !== 'Activo') {
+            throw new \RuntimeException('El comprobante contable seleccionado no está activo.');
+        }
         CxpMovimiento::where( $array_wheres2 )->delete();
+        ContabDocRegistro::where('contab_doc_encabezado_id', $documentoContable->id)->update(['estado' => 'Anulado']);
+        $documentoContable->estado = 'Anulado';
+        $documentoContable->modificado_por = Auth::user()->email;
+        $documentoContable->save();
 
         // RETIRO DEL MOVIMIENTO CONTABLE
 

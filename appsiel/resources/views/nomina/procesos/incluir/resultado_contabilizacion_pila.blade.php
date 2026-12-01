@@ -118,3 +118,7 @@
 		@endif
 	</div>
 </div>
+
+@if($contabilizado && $encabezado_doc->consecutivo)
+    @include('nomina.procesos.incluir.opcion_contabilizada_mensual')
+@endif
