@@ -296,13 +296,15 @@ class NotaAjusteDocSoporteService
         }
 
         $parametros = config('compras');
-        $request = new Request($this->datos_base($nota) + [
+        // Las claves propias van a la izquierda: con `+` gana el primer arreglo. Al revés, la devolución
+        // heredaba la transacción y el tipo de documento de la nota y gastaba un consecutivo NAS.
+        $request = new Request([
             'core_tipo_transaccion_id' => $parametros['dvc_tipo_transaccion_id'],
             'core_tipo_doc_app_id' => $parametros['dvc_tipo_doc_app_id'],
             'inv_bodega_id' => $bodegaId,
             'estado' => 'Facturada',
             'descripcion' => 'Nota de ajuste DS ' . $nota->consecutivo,
-        ]);
+        ] + $this->datos_base($nota));
 
         return InventarioController::crear_documento($request, $lineas, $parametros['dvc_modelo_id']);
     }
