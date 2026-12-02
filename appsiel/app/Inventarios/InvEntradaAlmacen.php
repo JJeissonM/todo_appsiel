@@ -36,7 +36,7 @@ class InvEntradaAlmacen extends Model
                                         'inv_doc_encabezados.estado AS campo6',
                                         'inv_doc_encabezados.id AS campo7'
                                     )
-                                    ->orderBy('inv_doc_encabezados.created_at', 'DESC')
+                                    ->orderByRaw(\App\Core\Services\TransactionIndexOrder::sql('inv_doc_encabezados'))
                                     ->get();
 
         //hacemos el filtro de $search si $search tiene contenido
@@ -124,7 +124,7 @@ class InvEntradaAlmacen extends Model
             ->orWhere(DB::raw('CONCAT(core_terceros.descripcion," (",core_terceros.razon_social,")")'), "LIKE", "%$search%")
             ->orWhere("inv_doc_encabezados.descripcion", "LIKE", "%$search%")
             ->orWhere("inv_doc_encabezados.estado", "LIKE", "%$search%")
-            ->orderBy('inv_doc_encabezados.created_at', 'DESC')
+            ->orderByRaw(\App\Core\Services\TransactionIndexOrder::sql('inv_doc_encabezados'))
             ->toSql();
         return str_replace('?', '"%' . $search . '%"', $string);
     }
