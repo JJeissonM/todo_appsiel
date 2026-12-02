@@ -152,4 +152,32 @@ class InvMovimientoReporteHoraFiltroTest extends TestCase
         $this->assertSame($expected, $formatter->invoke($controller, null, null, '2026-10-08 18:35:06'));
     }
 
+    public function test_documentos_retroactivos_y_ajustes_sin_turno_respetan_fecha_del_movimiento()
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->sqliteCreateFunction('TIMESTAMP', function ($fecha, $hora) {
+            return $fecha . ' ' . $hora;
+        }, 2);
+        $db->exec('CREATE TABLE inv_movimientos (id INTEGER, core_empresa_id INTEGER, core_tipo_transaccion_id INTEGER, turno_operativo_id INTEGER, inv_doc_encabezado_id INTEGER, fecha TEXT, hora_inicio TEXT, hora_finalizacion TEXT, created_at TEXT)');
+        $db->exec('CREATE TABLE inv_doc_encabezados (id INTEGER, core_empresa_id INTEGER, core_tipo_transaccion_id INTEGER, turno_operativo_id INTEGER, created_at TEXT)');
+        $db->exec('CREATE TABLE core_turnos_operativos (id INTEGER, core_empresa_id INTEGER, abierto_en TEXT, cerrado_en TEXT)');
+        $db->exec('CREATE TABLE inv_documentos_relacionados (id INTEGER, inv_doc_encabezado_origen_id INTEGER, inv_doc_encabezado_relacionado_id INTEGER, tipo_relacion TEXT)');
+        $db->exec("INSERT INTO inv_doc_encabezados VALUES
+            (1, 1, 1, NULL, '2026-12-01 14:03:45'),
+            (2, 1, 28, NULL, '2026-12-02 15:00:00')");
+        $db->exec("INSERT INTO inv_movimientos VALUES
+            (1, 1, 1, NULL, 1, '2026-11-30', '00:00:00', '00:00:00', '2026-12-02 18:00:00'),
+            (2, 1, 28, NULL, 2, '2026-12-01', NULL, NULL, '2026-12-02 15:00:00')");
+        $sql = InvMovimiento::fechaHoraReporteMovimientosSql();
+        $this->assertSame(['2026-11-30 14:03:45', '2026-12-01 15:00:00'],
+            $db->query("SELECT $sql FROM inv_movimientos ORDER BY $sql")->fetchAll(PDO::FETCH_COLUMN));
+
+        $db->exec("INSERT INTO core_turnos_operativos VALUES (10, 1, '2026-11-30 06:00:00', '2026-11-30 14:00:00')");
+        $db->exec('UPDATE inv_movimientos SET turno_operativo_id=10 WHERE id=1');
+        $this->assertSame('2026-11-30 14:00:00', $db->query("SELECT $sql FROM inv_movimientos WHERE id=1")->fetchColumn());
+        $db->exec("UPDATE inv_movimientos SET created_at='2026-11-30 09:00:00' WHERE id=1");
+        $this->assertSame('2026-11-30 09:00:00', $db->query("SELECT $sql FROM inv_movimientos WHERE id=1")->fetchColumn());
+    }
+
 }

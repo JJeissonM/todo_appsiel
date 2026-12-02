@@ -738,7 +738,7 @@ class InvMovimiento extends Model
      * Los ajustes creados después del cierre conservan el turno del hecho que
      * corrigen, por lo que deben quedar antes de los movimientos del turno
      * siguiente. Los movimientos tradicionales o administrativos sin turno
-     * mantienen su cronología real mediante created_at.
+     * usan la fecha del movimiento y la hora de creación del documento.
      */
     public function scopeOrdenCronologicoKardex($query)
     {
@@ -783,8 +783,9 @@ class InvMovimiento extends Model
     }
 
     /** Conserva created_at dentro del turno; fuera del rango utiliza su cierre. */
-    public static function fechaHoraEfectivaInventarioSql()
+    public static function fechaHoraEfectivaInventarioSql($sinTurnoSql = null)
     {
+        $sinTurnoSql = $sinTurnoSql ?: 'inv_movimientos.created_at';
         return 'CASE WHEN inv_movimientos.turno_operativo_id IS NOT NULL '
             . 'OR inv_movimientos.core_tipo_transaccion_id = 28 THEN COALESCE('
             . '(SELECT ' . self::fechaHoraDentroTurnoSql('turno_ajuste')
@@ -792,8 +793,8 @@ class InvMovimiento extends Model
             . 'WHERE turno_ajuste.id = inv_movimientos.turno_operativo_id '
             . 'AND turno_ajuste.core_empresa_id = inv_movimientos.core_empresa_id), '
             . 'CASE WHEN inv_movimientos.core_tipo_transaccion_id = 28 THEN '
-            . self::fechaHoraTurnoAjusteOrigenSql() . ' ELSE NULL END, inv_movimientos.created_at) '
-            . 'ELSE inv_movimientos.created_at END';
+            . self::fechaHoraTurnoAjusteOrigenSql() . ' ELSE NULL END, ' . $sinTurnoSql . ') '
+            . 'ELSE ' . $sinTurnoSql . ' END';
     }
 
     /** Mantiene los rangos explícitos para movimientos sin turno. */
@@ -803,15 +804,16 @@ class InvMovimiento extends Model
             ? 'inv_movimientos.hora_inicio, inv_movimientos.hora_finalizacion'
             : 'inv_movimientos.hora_finalizacion, inv_movimientos.hora_inicio';
 
-        $creacion = self::fechaHoraCreacionDocumentoSql();
-        return 'CASE WHEN inv_movimientos.turno_operativo_id IS NOT NULL '
-            . 'OR inv_movimientos.core_tipo_transaccion_id = 28 THEN '
-            . self::fechaHoraEfectivaInventarioSql()
-            . " WHEN COALESCE(inv_movimientos.hora_inicio, '00:00:00') = '00:00:00' "
+        $creacion = 'TIMESTAMP(inv_movimientos.fecha, TIME(' . self::fechaHoraCreacionDocumentoSql() . '))';
+        $sinTurno = "CASE WHEN COALESCE(inv_movimientos.hora_inicio, '00:00:00') = '00:00:00' "
             . "AND COALESCE(inv_movimientos.hora_finalizacion, '00:00:00') = '00:00:00' THEN "
             . $creacion . ' ELSE COALESCE('
             . 'TIMESTAMP(inv_movimientos.fecha, COALESCE(' . $horas . ')), '
             . $creacion . ') END';
+
+        // Los ajustes sin turno también usan la fecha documental; los ajustes
+        // vinculados a un IF con turno conservan la recuperación de su cierre.
+        return self::fechaHoraEfectivaInventarioSql($sinTurno);
     }
 
     /** La edición puede recrear los movimientos sin cambiar la creación del documento. */
