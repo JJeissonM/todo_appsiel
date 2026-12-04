@@ -239,7 +239,23 @@ class ReportesController extends Controller
 
         $movimiento = VtasMovimiento::get_movimiento_ventas_filtrado($fecha_desde, $fecha_hasta, $agrupar_por, $array_wheres, $request->input('pdv_id'));
         
-        $movimiento_inventarios = InvMovimiento::get_movimiento_transacciones_ventas( $fecha_desde, $fecha_hasta );
+        // Only the first row of each group supplies labels and product metadata.
+        $representantes = new \Illuminate\Database\Eloquent\Collection();
+        foreach ($movimiento as $registros) {
+            $representantes->push($registros->first());
+        }
+        $representantes->load(['item', 'tercero']);
+        $costos_inventario = [];
+        $ultimos_precios = [];
+        if ($costo_desde == 'ultimo_precio_compras') {
+            $ultimos_precios = \App\Ventas\Services\ProfitabilityReportService::latestPurchases(
+                $representantes->pluck('inv_producto_id')->all(), Auth::user()->empresa_id
+            );
+        } else {
+            $costos_inventario = \App\Ventas\Services\ProfitabilityReportService::inventoryCosts(
+                $movimiento, $agrupar_por, $fecha_desde, $fecha_hasta, Auth::user()->empresa_id
+            );
+        }
 
         $iva_incluido  = (int)$request->iva_incluido;
         // En el movimiento se trae el precio_total con IVA incluido
@@ -255,9 +271,9 @@ class ReportesController extends Controller
         }
         
         if ($costo_desde == 'ultimo_precio_compras') {
-            $vista = View::make('ventas.reportes.reporte_rentabilidad_ordenado_v2', compact( 'movimiento', 'movimiento_inventarios', 'agrupar_por', 'mensaje', 'iva_incluido', 'items_con_descuento', 'aplicar_descuentos_pronto_pago', 'ordenar_por') )->render();
+            $vista = View::make('ventas.reportes.reporte_rentabilidad_ordenado_v2', compact( 'movimiento', 'costos_inventario', 'ultimos_precios', 'agrupar_por', 'mensaje', 'iva_incluido', 'items_con_descuento', 'aplicar_descuentos_pronto_pago', 'ordenar_por') )->render();
         }else{
-            $vista = View::make('ventas.reportes.reporte_rentabilidad_ordenado', compact( 'movimiento', 'movimiento_inventarios', 'agrupar_por', 'mensaje', 'iva_incluido', 'items_con_descuento', 'aplicar_descuentos_pronto_pago', 'ordenar_por') )->render();
+            $vista = View::make('ventas.reportes.reporte_rentabilidad_ordenado', compact( 'movimiento', 'costos_inventario', 'ultimos_precios', 'agrupar_por', 'mensaje', 'iva_incluido', 'items_con_descuento', 'aplicar_descuentos_pronto_pago', 'ordenar_por') )->render();
         }
 
         Cache::forever('pdf_reporte_' . json_decode($request->reporte_instancia)->id, $vista);

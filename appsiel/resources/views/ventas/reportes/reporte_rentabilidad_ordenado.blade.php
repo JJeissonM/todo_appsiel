@@ -47,11 +47,13 @@
                 $total_costo = 0; 
                 $total_rentabilidad = 0; // Rentabilidad
 
+                $iva_solicitado = $iva_incluido;
                 $array_lista = [];
                 $i = 0;
 
                 foreach( $movimiento as $campo_agrupado => $coleccion_movimiento)
                 {
+                    $iva_incluido = (int)$iva_solicitado;
                     $arr_remisiones = $coleccion_movimiento->pluck('remision_doc_encabezado_id')->toArray();
                     $cantidad = $coleccion_movimiento->sum('cantidad');
 
@@ -67,8 +69,8 @@
                     
                     if ( $agrupar_por == 'core_tercero_id' )
                     {
-                        $costo_total = $movimiento_inventarios->where( 'core_tercero_id', $coleccion_movimiento->first()->core_tercero_id )->whereIn( 'inv_doc_encabezado_id', $arr_remisiones )->sum('costo_total') * -1; // los movimiento de inventarios de ventas son negativos
-                        //$costo_total = $movimiento_inventarios->where( 'core_tercero_id', $coleccion_movimiento->first()->core_tercero_id )->sum('costo_total') * -1; // los movimiento de inventarios de ventas son negativos
+                        $costos_grupo = isset($costos_inventario[$coleccion_movimiento->first()->core_tercero_id]) ? $costos_inventario[$coleccion_movimiento->first()->core_tercero_id] : [];
+                        $costo_total = \App\Ventas\Services\ProfitabilityReportService::sumDocumentCosts($costos_grupo, $arr_remisiones);
                     }else{
 
                         $inv_producto_id = $coleccion_movimiento->first()->inv_producto_id;
@@ -77,7 +79,8 @@
                             $descuento_item = $items_con_descuento[$inv_producto_id];
                             $superindice = '<sup>dpp</sup>';
                         }
-                        $costo_total = $movimiento_inventarios->where( 'inv_producto_id', $inv_producto_id )->whereIn( 'inv_doc_encabezado_id', $arr_remisiones )->sum('costo_total') * -1 - $descuento_item; // los movimiento de inventarios de ventas son negativos
+                        $costos_grupo = isset($costos_inventario[$inv_producto_id]) ? $costos_inventario[$inv_producto_id] : [];
+                        $costo_total = \App\Ventas\Services\ProfitabilityReportService::sumDocumentCosts($costos_grupo, $arr_remisiones) - $descuento_item;
 
                         
                         if ($coleccion_movimiento->first()->item->tipo == 'servicio') {

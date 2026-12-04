@@ -5,7 +5,6 @@
 <hr>
 
 <?php 
-    use App\Compras\ComprasMovimiento;
     $primer_encabezado = 'Productos';
 ?>
 
@@ -32,12 +31,14 @@
                 $total_costo = 0; 
                 $total_rentabilidad = 0; // Rentabilidad
 
+                $iva_solicitado = $iva_incluido;
                 $array_lista = [];
                 $i = 0;
 
                 foreach( $movimiento as $campo_agrupado => $coleccion_movimiento)
                 {
                     //$arr_remisiones = $coleccion_movimiento->pluck('remision_doc_encabezado_id')->toArray();
+                    $iva_incluido = (int)$iva_solicitado;
                     $cantidad = $coleccion_movimiento->sum('cantidad');
 
                     if ( $iva_incluido )
@@ -49,14 +50,10 @@
 
                     $item = $coleccion_movimiento->first()->item;
 
-                    $ultima_compra = ComprasMovimiento::get_ultimo_precio_producto(null, $item->id, null);
-
-                    if ( $ultima_compra->core_tipo_transaccion_id != null ) {
-                        $precio_unitario_compras = $ultima_compra->base_impuesto / $ultima_compra->cantidad;
-                    }                    
+                    $precio_unitario_compras = isset($ultimos_precios[$item->id])
+                        ? $ultimos_precios[$item->id] : (float)$item->precio_compra;
 
                     $costo_total = $precio_unitario_compras * $cantidad;
-                    //$costo_total = $movimiento_inventarios->where( 'inv_producto_id', $coleccion_movimiento->first()->inv_producto_id )->whereIn( 'inv_doc_encabezado_id', $arr_remisiones )->sum('costo_total') * -1; // los movimiento de inventarios de ventas son negativos
 
                     $array_lista[$i]['tipo'] = 'producto';
 
