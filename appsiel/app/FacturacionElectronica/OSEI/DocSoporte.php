@@ -83,7 +83,7 @@ class DocSoporte
          // $array_respuesta = json_decode((string) $response->getBody(), true);
          $responseBody = (string) $response->getBody();
 
-         \Log::info('Cuerpo de respuesta cruda de OSEI: ' . $responseBody);
+         // \Log::info('Cuerpo de respuesta cruda de OSEI: ' . $responseBody);
 
          $array_respuesta = json_decode($responseBody, true);
 
