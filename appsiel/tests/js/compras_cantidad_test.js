@@ -13,10 +13,10 @@ w.Swal = {fire:()=>{throw Error('Validación inesperada');}};
 w.validar_input_numerico = input => $.isNumeric(input.val());
 w.eval(fs.readFileSync(path.join(root,'assets/js/compras/functions_create.js'),'utf8'));
 const view = fs.readFileSync(path.join(root,'appsiel/resources/views/compras/create.blade.php'),'utf8');
-const start = view.indexOf("$('#cantidad').keyup(function(event){");
+const start = view.indexOf("$('#cantidad').on('input change keyup', function(event){");
 const end = view.indexOf('\n\t\t\t});', start) + '\n\t\t\t});'.length;
 w.eval(view.slice(start,end));
-$.get = () => ({done: callback => callback({existencia_actual:10, precio_compra:119, tasa_impuesto:19, base_impuesto:100, tipo:'producto'})});
+$.get = () => $.Deferred().resolve({existencia_actual:10, precio_compra:119, tasa_impuesto:19, base_impuesto:100, tipo:'producto'}).promise();
 let seleccionado;
 $('input').on('select', function () { seleccionado = this.id; });
 for (const id of [101,102]) {
@@ -38,6 +38,7 @@ for (const id of [101,102]) {
 assert.equal($('#ingreso_registros tbody tr').length,2);
 $('#ingreso_registros').attr('data-ocultar-cantidad','0');
 w.reset_linea_ingreso_default();
+w.inv_producto_id = 103;
 w.consultar_existencia(1,103);
 assert.equal(seleccionado,'cantidad');
 $('#cantidad').val(3).trigger('keyup');

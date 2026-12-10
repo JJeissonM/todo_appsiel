@@ -17,7 +17,7 @@ const dom = new JSDOM(`<!doctype html><form id="form_create"><input id="reteica_
 <option value="1" data-tasa="0.414">4.14 por mil</option><option value="2" data-tasa="0.7">7 por mil</option></select>
 <input id="reteica_preview"><input id="reteica_base" name="reteica_base" form="form_create"><input id="reteica_base_manual" name="reteica_base_manual" form="form_create" value="0"></div><button id="reteica_add"></button><button id="reteica_confirmar"></button>
 <button id="reteica_editar"></button><button id="reteica_reset"></button>
-<table><tr class="linea_registro"><td class="base_impuesto">4500000</td><td class="precio_total">5355000</td>
+<table id="ingreso_registros"><tr class="linea_registro"><td class="base_impuesto">4500000</td><td class="precio_total">5355000</td>
 <td class="valor_impuesto">855000</td><td class="valor_total_descuento">500000</td><td class="valor_retencion">112500</td></tr></table>`, {runScripts:'outside-only'});
 const win = dom.window;
 const $ = require('jquery')(win);
@@ -28,7 +28,7 @@ let alerts = 0;
 win.alert = () => alerts++;
 win.eval(fs.readFileSync(path.join(root, 'assets/js/compras/functions_create.js'), 'utf8'));
 win.eval(fs.readFileSync(path.join(root, 'assets/js/compras/reteica.js'), 'utf8'));
-$(async function () {
+$(function () {
     win.calcular_totales();
     assert.equal($('#total_factura').text(), '$ 5.242.500');
     $('#reteica_add').trigger('click');

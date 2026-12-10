@@ -14,6 +14,8 @@ var valor_retencion = 0;
 var hay_productos = 0;
 
 var ya_esta;
+var consulta_producto_version = 0;
+var consulta_producto_pendiente = false;
 
 function maneja_retenciones_compras()
 {
@@ -102,7 +104,7 @@ function calcular_totales()
     var total_impuestos = 0.0;
     var total_factura = 0.0;
     var total_retencion = 0.0;
-    $('.linea_registro').each(function()
+    $('#ingreso_registros > tbody > tr.linea_registro').each(function()
     {
         cantidad += parseFloat( $(this).find('.cantidad').text() ) || 0;
         subtotal += parseFloat( $(this).find('.base_impuesto').text() ) || 0;
@@ -114,7 +116,7 @@ function calcular_totales()
         }
 
     });
-    $('#tabla_registros_documento tr[data-base-ica]').each(function () {
+    $('#tabla_registros_documento > tbody > tr[data-base-ica]').each(function () {
         var base = parseFloat($(this).attr('data-base-ica')) || 0;
         var total = parseFloat($(this).attr('data-total-compra')) || 0;
         subtotal += base;
@@ -374,12 +376,18 @@ function seleccionar_producto(item_sugerencia)
 // Asignar valores de existecia_actual y costo_unitario
 function consultar_existencia(bodega_id, producto_id)
 {
+    var version = ++consulta_producto_version;
+    consulta_producto_pendiente = true;
+    $('#btn_agregar_nueva_linea').prop('disabled', true);
     $('#div_cargando').show();
     var url = '../compras_consultar_existencia_producto';
 
-    $.get( url, { transaccion_id: $('#core_tipo_transaccion_id').val(), liquida_impuestos: $('#liquida_impuestos').val(), bodega_id: bodega_id, producto_id: producto_id, fecha: $('#fecha').val(), proveedor_id: $('#proveedor_id').val() } )
+    var consulta = $.get( url, { transaccion_id: $('#core_tipo_transaccion_id').val(), liquida_impuestos: $('#liquida_impuestos').val(), bodega_id: bodega_id, producto_id: producto_id, fecha: $('#fecha').val(), proveedor_id: $('#proveedor_id').val() } )
         .done(function( respuesta ) {
+            if (version !== consulta_producto_version || String(producto_id) !== String(inv_producto_id)) return;
 
+            consulta_producto_pendiente = false;
+            $('#btn_agregar_nueva_linea').prop('disabled', false);
             $('#div_cargando').hide();
         
             // Se valida la existencia actual
@@ -429,6 +437,11 @@ function consultar_existencia(bodega_id, producto_id)
 
             return true;
         });
+    consulta.fail(function () {
+        if (version !== consulta_producto_version) return;
+        reset_linea_ingreso_default();
+        Swal.fire({icon: 'error', title: 'Alerta!', text: 'No se pudieron consultar los datos del producto. Selecciónelo nuevamente.'});
+    });
 }
 
 function seleccionar_retencion_fuente_producto(respuesta)
@@ -489,6 +502,7 @@ function validar_existencia_actual()
 var numero_linea = 1;
 function agregar_nueva_linea()
 {
+    if (consulta_producto_pendiente || !sincronizar_valores_linea_compra()) return false;
     if (!validar_base_retencion()) return false;
     if ( !calcular_precio_total() )
     {
@@ -835,6 +849,12 @@ function reset_tabla_ingreso()
 
 function reset_linea_ingreso_default()
 {
+    // Invalida también las respuestas que lleguen después de cambiar o borrar la línea.
+    consulta_producto_version++;
+    consulta_producto_pendiente = false;
+    inv_producto_id = 0;
+    $('#btn_agregar_nueva_linea').prop('disabled', false);
+    $('#div_cargando').hide();
     $('#base_retencion').data('manual', false).val('');
     $('#valor_retencion_preview').text('');
     $('#linea_ingreso_default input[type="text"]').val('0');
@@ -873,6 +893,32 @@ function reset_linea_ingreso_default()
     $('#linea_ingreso_default').data('retencion_fuente_cuantia_minima_pesos', 0);
 
     producto_id = 0; precio_total = 0; costo_total = 0; base_impuesto_total = 0; valor_impuesto_total = 0; tasa_impuesto = 0; tasa_descuento = 0; tasa_retencion = 0; valor_retencion = 0; valor_total_descuento = 0; cantidad = 0; costo_unitario = 0; precio_unitario = 0; base_impuesto_unitario = 0; valor_impuesto_unitario = 0; valor_unitario_descuento = 0;
+}
+
+function sincronizar_valores_linea_compra()
+{
+    if (!(Number(inv_producto_id) > 0)) {
+        Swal.fire({icon: 'error', title: 'Alerta!', text: 'Seleccione un producto antes de agregar la línea.'});
+        $('#inv_producto_id').select();
+        return false;
+    }
+    var campos = ['cantidad', 'precio_unitario', 'tasa_descuento'];
+    for (var i = 0; i < campos.length; i++) {
+        var campo = $('#' + campos[i]);
+        var valor = campo.val();
+        if (!$.isNumeric(valor) || !isFinite(Number(valor)) ||
+            (i < 2 ? Number(valor) <= 0 : Number(valor) < 0 || Number(valor) > 100)) {
+            Swal.fire({icon: 'error', title: 'Alerta!', text: 'Revise la cantidad, el precio unitario y el porcentaje de descuento.'});
+            campo.select();
+            return false;
+        }
+    }
+    cantidad = Number($('#cantidad').val());
+    precio_unitario = Number($('#precio_unitario').val());
+    tasa_descuento = Number($('#tasa_descuento').val());
+    calcular_valor_descuento();
+    calcular_impuestos();
+    return true;
 }
 
 function calcular_precio_total()

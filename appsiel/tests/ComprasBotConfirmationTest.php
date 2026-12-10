@@ -268,6 +268,73 @@ class ComprasBotConfirmationTest extends TestCase
         $this->assertEquals(InvDocRegistro::where('inv_doc_encabezado_id',$normal->entrada_almacen_id)->sum('costo_total'),InvDocRegistro::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'));
     }
 
+    public function frontendPayloadCases()
+    {
+        return [['screenshot','contado'],['screenshot','credito'],['discounted','contado'],['discounted','credito']];
+    }
+
+    /** @dataProvider frontendPayloadCases */
+    public function test_json_del_create_conserva_importes_en_todas_las_afectaciones($caso, $forma)
+    {
+        // Este JSON lo genera y verifica compras_totales_test.js usando el serializador real.
+        $fixtures = json_decode(file_get_contents(__DIR__.'/fixtures/compras_frontend_lineas.json'), true);
+        $lineas = $fixtures[$caso];
+        $this->provider->liquida_impuestos = $caso === 'screenshot' ? 0 : 1;
+        $this->provider->save();
+        $motivo = App\Inventarios\InvMotivo::where('core_empresa_id',$this->company)->where('core_tipo_transaccion_id',35)
+            ->where('estado','Activo')->where('movimiento','entrada')->orderBy('id')->firstOrFail();
+        foreach ($lineas as &$linea) {
+            $producto = $this->product->replicate();
+            $producto->tipo = 'producto';
+            $producto->save();
+            $linea['inv_producto_id'] = $producto->id;
+            $linea['inv_motivo_id'] = $motivo->id;
+            $linea['inv_bodega_id'] = $this->provider->inv_bodega_id;
+        }
+        unset($linea);
+        $total = array_sum(array_column($lineas,'precio_total'));
+        $base = array_sum(array_column($lineas,'base_impuesto'));
+        $cantidad = array_sum(array_column($lineas,'cantidad'));
+        $pagos = $forma === 'contado' ? [[
+            'teso_medio_recaudo_id'=>$this->cashMedium->id.'-Medio','teso_motivo_id'=>$this->motive->id.'-Motivo',
+            'teso_caja_id'=>$this->box->id.'-Caja','teso_cuenta_bancaria_id'=>'0-Banco','valor'=>'$'.$total
+        ]] : [];
+        $request = new Illuminate\Http\Request([
+            'core_empresa_id'=>$this->company,'core_tipo_transaccion_id'=>25,
+            'core_tipo_doc_app_id'=>App\Core\TipoDocApp::where('estado','Activo')->firstOrFail()->id,
+            'core_tercero_id'=>$this->provider->core_tercero_id,'proveedor_id'=>$this->provider->id,'comprador_id'=>0,
+            'clase_proveedor_id'=>$this->provider->clase_proveedor_id,'forma_pago'=>$forma,
+            'cta_x_pagar_id'=>$forma === 'credito' ? $this->payable->id : null,
+            'liquida_impuestos'=>$this->provider->liquida_impuestos,'inv_bodega_id'=>$this->provider->inv_bodega_id,
+            'fecha'=>'2026-11-21','fecha_recepcion'=>'2026-11-21','fecha_vencimiento'=>'2026-12-21',
+            'descripcion'=>'Regresión JSON create compras','doc_proveedor_prefijo'=>'PRUEBA','doc_proveedor_consecutivo'=>'FRONTEND',
+            'estado'=>'Activo','creado_por'=>Auth::user()->email,'modificado_por'=>'','cotizacion_id'=>0,'compras_doc_relacionado_id'=>0,
+            'url_id'=>9,'url_id_modelo'=>159,'url_id_transaccion'=>25,'reteica_retencion_id'=>0,
+            'lineas_registros'=>json_encode($lineas),'lineas_registros_medios_recaudo'=>json_encode($pagos)
+        ]);
+        $response = app(App\Http\Controllers\Compras\CompraController::class)->store($request);
+        $this->assertEquals(302,$response->getStatusCode());
+        $doc = ComprasDocEncabezado::where('descripcion','Regresión JSON create compras')->firstOrFail();
+        $entrada = InvDocEncabezado::findOrFail($doc->entrada_almacen_id);
+        $this->assertEquals('Facturada',$entrada->estado);
+        $this->assertEquals($total,$doc->valor_total,'Total del encabezado','0.01');
+        $this->assertEquals(count($lineas),InvDocRegistro::where('inv_doc_encabezado_id',$entrada->id)->count());
+        $this->assertEquals($cantidad,InvDocRegistro::where('inv_doc_encabezado_id',$entrada->id)->sum('cantidad'));
+        $this->assertEquals($base,InvDocRegistro::where('inv_doc_encabezado_id',$entrada->id)->sum('costo_total'),'Costo de entrada',0.01);
+        $this->assertEquals($cantidad,InvMovimiento::where('inv_doc_encabezado_id',$entrada->id)->sum('cantidad'));
+        $this->assertEquals($base,InvMovimiento::where('inv_doc_encabezado_id',$entrada->id)->sum('costo_total'),'Costo de inventario',0.01);
+        $this->assertEquals(count($lineas),ComprasMovimiento::where($this->key($doc))->count());
+        $this->assertEquals($total,ComprasMovimiento::where($this->key($doc))->sum('precio_total'),'Movimiento de compras',0.01);
+        $this->assertEquals($total,ComprasDocRegistro::where('compras_doc_encabezado_id',$doc->id)->sum('precio_total'),'Registros de compras',0.01);
+        $this->assertEquals($base,ComprasDocRegistro::where('compras_doc_encabezado_id',$doc->id)->sum('base_impuesto'),'Base IVA',0.01);
+        $this->assertEquals($total-$base,ComprasDocRegistro::where('compras_doc_encabezado_id',$doc->id)->sum('valor_impuesto'),'IVA',0.01);
+        $this->assertEquals($total,ContabMovimiento::where($this->key($doc))->sum('valor_debito'),'Débitos',0.01);
+        $this->assertEquals(-$total,ContabMovimiento::where($this->key($doc))->sum('valor_credito'),'Créditos',0.01);
+        $this->assertEquals(0,ContabMovimiento::where($this->key($doc))->sum('valor_saldo'),'Contabilidad cuadrada',0.01);
+        $this->assertEquals($forma === 'contado' ? -$total : 0,TesoMovimiento::where($this->key($doc))->sum('valor_movimiento'),'Tesorería',0.01);
+        $this->assertEquals($forma === 'credito' ? $total : 0,App\CxP\DocumentosPendientes::where($this->key($doc))->sum('saldo_pendiente'),'CxP',0.01);
+    }
+
     public function test_credito_genera_cxp_y_no_tesoreria()
     {
         $doc=$this->invoice('credito');(new CompraConfirmationService())->confirm($doc);$doc=$doc->fresh();

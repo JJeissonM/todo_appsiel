@@ -578,7 +578,7 @@
 			/*
 			** Al digitar la cantidad, se valida la existencia actual y se calcula el precio total
 			*/
-			$('#cantidad').keyup(function(event){
+			$('#cantidad').on('input change keyup', function(event){
 
 				if( validar_input_numerico( $(this) ) && $(this).val() > 0 )
 				{
@@ -596,7 +596,6 @@
 						/*$('#precio_unitario').removeAttr('disabled');
 						$('#precio_unitario').attr('style','background-color:white;');*/
 						$('#precio_unitario').select();
-						return true;
 						
 					}
 
@@ -625,7 +624,7 @@
 
 
             // Al modificar el precio de compra
-            $('#precio_unitario').keyup(function(event){
+            $('#precio_unitario').on('input change keyup', function(event){
 				
 				if( validar_input_numerico( $(this) ) && $(this).val() > 0 )
 				{
@@ -648,19 +647,16 @@
 			});
 
 
-			$('#tasa_descuento').keyup(function(){
+			$('#tasa_descuento').on('input change keyup', function(event){
 
 				if( validar_input_numerico( $(this) ) )
 				{	
-					tasa_descuento = parseFloat( $(this).val() );
-
 					var codigo_tecla_presionada = event.which || event.keyCode;
 					if( codigo_tecla_presionada == 13 )
 					{
 						//agregar_nueva_linea();
 						
 						$('#btn_agregar_nueva_linea').focus();
-						return true;
 					}
 
 					// máximo valor permitido = 100
@@ -668,6 +664,7 @@
 					{ 
 						$(this).val(100);
 					}
+					tasa_descuento = parseFloat( $(this).val() );
 					
 					calcular_valor_descuento();
 					calcular_impuestos();
