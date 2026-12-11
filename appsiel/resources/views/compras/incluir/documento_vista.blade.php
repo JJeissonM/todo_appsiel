@@ -1,3 +1,4 @@
+<?php $bloqueo_edicion_lineas = (new \App\Compras\Services\EdicionLineaCompraService())->motivoBloqueo($doc_encabezado); ?>
 @if($doc_encabezado->cta_x_pagar_id && $doc_encabezado->cuenta_por_pagar_directa)
 <p><strong>Cuenta por pagar directa:</strong>
     {{ $doc_encabezado->cuenta_por_pagar_directa->codigo }} — {{ $doc_encabezado->cuenta_por_pagar_directa->descripcion }}
@@ -29,7 +30,7 @@
                     // desde el XML en facturas BOT, y calculado correctamente en compras manuales).
                     // La fórmula anterior (precio_original*cantidad - valor_impuesto) fallaba
                     // cuando el precio_unitario del XML no incluye IVA.
-                    $subtotal_linea = (float)$linea->base_impuesto - (float)$linea->valor_total_descuento;
+                    $subtotal_linea = (float)$linea->base_impuesto;
 
                     $es_pendiente = false;
                     if (is_null($linea->item)) {
@@ -65,7 +66,7 @@
                     <td style="text-align: right;"> ${{ number_format( $linea->valor_impuesto, 0, ',', '.') }} </td>
                     <td style="text-align: right;"> ${{ number_format( $linea->precio_total, 2, ',', '.') }} </td>
                     <td class="text-center">
-                        @if($doc_encabezado->estado != 'Anulado' && !$docs_relacionados[1] )
+                        @if(!$bloqueo_edicion_lineas && !$docs_relacionados[1])
                             @if($es_pendiente)
                                 <button class="btn btn-default btn-xs" type="button" title="Debes mapear el producto al final de la página primero" disabled><i class="fa fa-ban"></i></button>
                             @else

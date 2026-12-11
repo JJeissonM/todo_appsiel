@@ -388,10 +388,12 @@ class PagoCxpController extends TransaccionController
                 throw new \InvalidArgumentException('El valor aplicado al documento por pagar debe ser mayor que cero.');
             }
 
-            $registro_movimiento_cxp = CxpMovimiento::find($idDocumento);
+            $registro_movimiento_cxp = CxpMovimiento::where('core_empresa_id', $doc_encabezado->core_empresa_id)
+                ->where('id', $idDocumento)->lockForUpdate()->first();
             if (is_null($registro_movimiento_cxp)) {
                 throw new \InvalidArgumentException('El documento por pagar seleccionado ya no existe.');
             }
+            $registro_movimiento_cxp->validar_saldo_disponible_para_abono($abono);
             
             // Almacenar registro de abono
             $datos = ['core_tipo_transaccion_id' => $doc_encabezado->core_tipo_transaccion_id]+

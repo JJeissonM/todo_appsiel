@@ -295,11 +295,14 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 
 					$('#precio_unitario').select();
 
+				}).fail(function(xhr) {
+                    $('#contenido_modal').html(xhr.status === 403 ? xhr.responseText : '<div class="alert alert-warning">No fue posible abrir la edición del registro.</div>');
+                    $('#div_spin').hide();
 				});
 		});
 
 		// Al modificar el precio de compra
-		$(document).on('keyup', '#precio_unitario', function(event) {
+		$(document).on('input change keyup', '#precio_unitario', function(event) {
 
 			if (validar_input_numerico($(this))) {
 
@@ -320,7 +323,7 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 		});
 
 		// Al modificar el precio de compra
-		$(document).on('keyup', '#cantidad', function(event) {
+		$(document).on('input change keyup', '#cantidad', function(event) {
 			if (validar_input_numerico($(this)) && $(this).val() > 0) {
 				calcula_nuevo_saldo_a_la_fecha();
 
@@ -345,7 +348,7 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 		});
 
 
-		$(document).on('keyup', '#tasa_descuento', function(event) {
+		$(document).on('input change keyup', '#tasa_descuento', function(event) {
 			if (validar_input_numerico($(this))) {
 				// máximo valor de 100
 				if ($(this).val() > 100) {
@@ -355,7 +358,6 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 				var x = event.which || event.keyCode;
 				if (x == 13) {
 					$('.btn_save_modal').focus();
-					return true;
 				}
 
 				calcular_valor_descuento();
@@ -391,7 +393,13 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 		}
 
 		$('.btn_save_modal').click(function() {
-			if ($.isNumeric($('#precio_total').val()) && $('#precio_total').val() > 0) {
+            if ($.isNumeric($('#cantidad').val()) && $('#cantidad').val() > 0) calcula_nuevo_saldo_a_la_fecha();
+            calcular_valor_descuento();
+            calcular_precio_total();
+			if ($.isNumeric($('#cantidad').val()) && $('#cantidad').val() > 0 &&
+                $.isNumeric($('#precio_unitario').val()) && $('#precio_unitario').val() > 0 &&
+                $.isNumeric($('#tasa_descuento').val()) && $('#tasa_descuento').val() >= 0 && $('#tasa_descuento').val() <= 100 &&
+                $.isNumeric($('#precio_total').val()) && $('#precio_total').val() >= 0) {
 				if (!validar_saldo_a_la_fecha()) {
 					return false;
 				}
@@ -414,7 +422,9 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 						$('#popup_alerta_danger').show();
 						$('#popup_alerta_danger').text(data);
 					} else {
-						$('.btn_save_modal').off('click');
+						if ($('#form_edit').data('guardando')) return;
+                        $('#form_edit').data('guardando', true);
+						$('.btn_save_modal').prop('disabled', true);
 						$('#form_edit').submit();
 						//console.log('a guardar');
 						$('#popup_alerta_danger').hide();

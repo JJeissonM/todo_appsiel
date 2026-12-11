@@ -268,6 +268,219 @@ class ComprasBotConfirmationTest extends TestCase
         $this->assertEquals(InvDocRegistro::where('inv_doc_encabezado_id',$normal->entrada_almacen_id)->sum('costo_total'),InvDocRegistro::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'));
     }
 
+    protected function facturaEditable($esProducto = true)
+    {
+        if ($esProducto) { $this->product->tipo = 'producto'; $this->product->save(); }
+        $doc = $this->invoice('credito');
+        (new CompraConfirmationService())->confirm($doc);
+        return $doc->fresh();
+    }
+
+    protected function snapshotEdicion($doc)
+    {
+        return json_encode([
+            $doc->fresh()->toArray(), $doc->lineas_registros()->get()->toArray(),
+            ComprasMovimiento::where($this->key($doc))->get()->toArray(),
+            ContabMovimiento::where($this->key($doc))->get()->toArray(),
+            App\CxP\CxpMovimiento::where($this->key($doc))->get()->toArray(),
+            InvDocRegistro::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->get()->toArray(),
+            InvMovimiento::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->get()->toArray(),
+            ContabMovimiento::where($this->key(InvDocEncabezado::find($doc->entrada_almacen_id)))->get()->toArray(),
+            $this->product->fresh()->toArray(),
+        ]);
+    }
+
+    protected function guardarEdicion($doc, $cantidad = 3, $precio = 119, $descuento = 10)
+    {
+        return app(App\Http\Controllers\Compras\CompraController::class)->doc_registro_guardar(new Illuminate\Http\Request([
+            'linea_factura_id'=>$doc->lineas_registros()->first()->id,'cantidad'=>$cantidad,'precio_unitario'=>$precio,
+            'tasa_descuento'=>$descuento,'valor_total_descuento'=>999999,'id'=>9,'id_modelo'=>159,'id_transaccion'=>25,
+        ]));
+    }
+
+    public function test_edicion_reconstruye_total_y_credito_sin_depender_del_encabezado_anterior()
+    {
+        $doc = $this->facturaEditable();
+        $doc->update(['valor_total'=>999999]);
+        $response = $this->guardarEdicion($doc);
+        $this->assertEquals(302,$response->getStatusCode());
+        $this->assertNotEmpty(session('flash_message'));
+        $this->assertEquals(321.3,$doc->fresh()->valor_total,'',0.001);
+        $linea = $doc->lineas_registros()->first();
+        $this->assertEquals(3,$linea->cantidad);
+        $this->assertEquals(321.3,$linea->precio_total,'',0.001);
+        $this->assertEquals(270,$linea->base_impuesto,'',0.001);
+        $this->assertEquals(35.7,$linea->valor_total_descuento,'No confía en el descuento oculto',0.001);
+        $this->assertContains('$270',$this->htmlLineas($doc));
+        $this->assertNotContains('$234',$this->htmlLineas($doc));
+        $this->assertEquals(321.3,ComprasMovimiento::where($this->key($doc))->sum('precio_total'),'',0.001);
+        $this->assertEquals(321.3,App\CxP\CxpMovimiento::where($this->key($doc))->where('core_tercero_id',$doc->core_tercero_id)->sum('saldo_pendiente'),'',0.001);
+        $this->assertEquals(321.3,ContabMovimiento::where($this->key($doc))->sum('valor_debito'),'',0.001);
+        $this->assertEquals(-321.3,ContabMovimiento::where($this->key($doc))->sum('valor_credito'),'',0.001);
+        $this->assertEquals(270,InvDocRegistro::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'),'',0.001);
+        $this->assertEquals(270,InvMovimiento::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'),'',0.001);
+        $entrada = InvDocEncabezado::find($doc->entrada_almacen_id);
+        $this->assertEquals(0,ContabMovimiento::where($this->key($entrada))->sum('valor_saldo'),'',0.001);
+        $this->guardarEdicion($doc);
+        $this->assertEquals(321.3,$doc->fresh()->valor_total,'Reintentar no acumula el ajuste',0.001);
+        $this->assertEquals(1,InvMovimiento::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->count());
+    }
+
+    public function test_edicion_descuento_total_y_reedicion_conservan_asientos_identificables()
+    {
+        $doc = $this->facturaEditable();
+        $this->guardarEdicion($doc,2,119,100);
+        $this->assertEquals(0,$doc->fresh()->valor_total);
+        $this->guardarEdicion($doc,2,119,0);
+        $this->assertEmpty(session('mensaje_error'),session('mensaje_error'));
+        $this->assertEquals(238,$doc->fresh()->valor_total);
+        $this->assertEquals(0,ContabMovimiento::where($this->key($doc))->sum('valor_saldo'),'',0.001);
+    }
+
+    public function test_edicion_servicio_actualiza_compra_sin_crear_movimiento_fisico()
+    {
+        $doc = $this->facturaEditable(false);
+        $this->guardarEdicion($doc);
+        $this->assertEquals(321.3,$doc->fresh()->valor_total,'',0.001);
+        $this->assertEquals(0,InvMovimiento::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->count());
+    }
+
+    public function test_edicion_revierte_todas_las_afectaciones_si_el_balance_final_falla()
+    {
+        $doc = $this->facturaEditable();
+        $extra = ContabMovimiento::where($this->key($doc))->where('valor_debito','>',0)->first()->replicate();
+        $extra->inv_producto_id = 0; $extra->valor_debito = 5; $extra->valor_saldo = 5; $extra->save();
+        $antes = $this->snapshotEdicion($doc);
+        $this->guardarEdicion($doc);
+        $this->assertContains('descuadrado',session('mensaje_error'));
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+    }
+
+    public function test_edicion_rechaza_movimiento_faltante_sin_cambios_parciales()
+    {
+        $doc = $this->facturaEditable();
+        InvMovimiento::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->delete();
+        $antes = $this->snapshotEdicion($doc);
+        $this->guardarEdicion($doc);
+        $this->assertContains('movimiento de inventario',session('mensaje_error'));
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+    }
+
+    public function test_edicion_caso_90_a_93_5_kg_no_duplica_la_diferencia_de_80500()
+    {
+        $this->product->tipo = 'producto'; $this->product->save();
+        $this->provider->liquida_impuestos = 0; $this->provider->save();
+        $doc = $this->invoice('credito');
+        $doc->lineas_registros()->update(['cantidad'=>90,'precio_unitario'=>23000,'precio_total'=>2070000,
+            'base_impuesto'=>2070000,'valor_impuesto'=>0,'tasa_impuesto'=>0]);
+        (new CompraConfirmationService())->confirm($doc);
+        $doc = $doc->fresh();
+        $doc->update(['valor_total'=>2150500]);
+        $this->guardarEdicion($doc,93.5,23000,0);
+        $this->assertEquals(2150500,$doc->fresh()->valor_total);
+        $this->assertEquals(2150500,$doc->lineas_registros()->sum('precio_total'));
+        $this->assertEquals(2150500,App\CxP\CxpMovimiento::where($this->key($doc))->sum('valor_documento'));
+        $this->assertEquals(-2150500,ContabMovimiento::where($this->key($doc))->sum('valor_credito'));
+        $this->assertEquals(2150500,InvMovimiento::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'));
+        $this->assertEquals(0,ContabMovimiento::where($this->key($doc))->sum('valor_saldo'));
+    }
+
+    public function test_edicion_conserva_retencion_confirmada_y_actualiza_solo_cxp_del_proveedor()
+    {
+        config(['compras.maneja_retenciones_fuente'=>1]);
+        $tercero = App\Core\Tercero::firstOrFail()->replicate(); $tercero->save();
+        config(['contabilidad.tercero_dian_id'=>$tercero->id]);
+        $ret = App\Contabilidad\Retencion::firstOrFail()->replicate();
+        $ret->cta_compras_id = $this->account('Retefuente edición')->id;
+        $ret->tasa_retencion = 2.5; $ret->estado = 'Activo'; $ret->save();
+        $doc = $this->invoice('credito',2.5);
+        $doc->lineas_registros()->update(['contab_retencion_id'=>$ret->id,'tasa_retencion'=>2.5,'base_retencion'=>100]);
+        (new CompraConfirmationService())->confirm($doc); $doc = $doc->fresh();
+        $this->guardarEdicion($doc);
+        $this->assertEquals(321.3,$doc->fresh()->valor_total,'',0.001);
+        $this->assertEquals(318.8,App\CxP\CxpMovimiento::where($this->key($doc))->where('core_tercero_id',$doc->core_tercero_id)->sum('saldo_pendiente'),'',0.001);
+        $this->assertEquals(2.5,App\CxP\CxpMovimiento::where($this->key($doc))->where('core_tercero_id',$tercero->id)->sum('saldo_pendiente'),'',0.001);
+        $this->assertEquals(100,$doc->lineas_registros()->first()->base_retencion);
+        $this->assertEquals(0,ContabMovimiento::where($this->key($doc))->sum('valor_saldo'),'',0.001);
+    }
+
+    public function test_edicion_no_admite_cantidad_cero_ni_descuento_fuera_de_rango()
+    {
+        $doc = $this->facturaEditable(); $antes = $this->snapshotEdicion($doc);
+        foreach ([[0,119,0],[3,119,101],[3,-1,0]] as $valores) {
+            try { $this->guardarEdicion($doc,$valores[0],$valores[1],$valores[2]); $this->fail('Debe validar los números.'); }
+            catch (Illuminate\Validation\ValidationException $e) {}
+            $this->assertSame($antes,$this->snapshotEdicion($doc));
+        }
+    }
+
+    public function test_cxp_pagada_sin_abono_auxiliar_tambien_bloquea_edicion()
+    {
+        $doc = $this->facturaEditable();
+        App\CxP\CxpMovimiento::where($this->key($doc))->update(['valor_pagado'=>10,'saldo_pendiente'=>109]);
+        $antes = $this->snapshotEdicion($doc);
+        $this->guardarEdicion($doc);
+        $this->assertContains('pagos aplicados',session('mensaje_error'));
+        $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+    }
+
+    protected function htmlLineas($doc)
+    {
+        return view('compras.incluir.documento_vista',[
+            'doc_encabezado'=>ComprasDocEncabezado::get_registro_impresion($doc->id),
+            'doc_registros'=>ComprasDocRegistro::get_registros_impresion($doc->id),
+            'docs_relacionados'=>['',false],'valor_retenciones'=>0,
+        ])->render();
+    }
+
+    public function test_pago_cxp_oculta_edicion_y_bloquea_get_y_guardado()
+    {
+        $doc = $this->facturaEditable();
+        $this->assertContains('btn_editar_registro',$this->htmlLineas($doc));
+        Input::replace(['linea_registro_id'=>$doc->lineas_registros()->first()->id,'id'=>9,'id_modelo'=>159,'id_transaccion'=>25]);
+        $form = app(App\Http\Controllers\Compras\CompraController::class)->get_formulario_edit_registro();
+        $this->assertContains('form_edit',$form);
+        App\CxP\CxpAbono::create($this->key($doc)+['doc_cxp_transacc_id'=>$doc->core_tipo_transaccion_id,
+            'doc_cxp_tipo_doc_id'=>$doc->core_tipo_doc_app_id,'doc_cxp_consecutivo'=>$doc->consecutivo,
+            'core_tercero_id'=>$doc->core_tercero_id,'fecha'=>$doc->fecha,'abono'=>10]);
+        $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+        $antes = $this->snapshotEdicion($doc);
+        $this->guardarEdicion($doc);
+        $this->assertContains('pagos aplicados',session('mensaje_error'));
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+        Input::replace(['linea_registro_id'=>$doc->lineas_registros()->first()->id]);
+        $response = app(App\Http\Controllers\Compras\CompraController::class)->get_formulario_edit_registro();
+        $this->assertEquals(403,$response->getStatusCode());
+    }
+
+    public function test_notas_activas_ocultan_edicion_y_bloquean_guardado()
+    {
+        $doc = $this->facturaEditable();
+        foreach ([36,61,62] as $tipo) {
+            $nota = $doc->replicate(); $nota->core_tipo_transaccion_id = $tipo;
+            $nota->compras_doc_relacionado_id = $doc->id; $nota->save();
+            $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+            $antes = $this->snapshotEdicion($doc);
+            $this->guardarEdicion($doc);
+            $this->assertContains('notas asociadas',session('mensaje_error'));
+            $this->assertSame($antes,$this->snapshotEdicion($doc));
+            $nota->update(['estado'=>'Anulado']);
+            $this->assertContains('btn_editar_registro',$this->htmlLineas($doc));
+        }
+    }
+
+    public function test_pago_contado_oculta_botones_y_bloquea_edicion()
+    {
+        $doc = $this->invoice(); (new CompraConfirmationService())->confirm($doc,$this->payments());
+        $doc = $doc->fresh();
+        $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+        $antes = $this->snapshotEdicion($doc);
+        $this->guardarEdicion($doc);
+        $this->assertContains('pagos aplicados',session('mensaje_error'));
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+    }
+
     public function frontendPayloadCases()
     {
         return [['screenshot','contado'],['screenshot','credito'],['discounted','contado'],['discounted','credito']];

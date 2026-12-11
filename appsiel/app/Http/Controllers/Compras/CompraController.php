@@ -1344,31 +1344,21 @@ class CompraController extends TransaccionController
     public function get_formulario_edit_registro()
     {
         $linea_factura = ComprasDocRegistro::get_un_registro(Input::get('linea_registro_id'));
+        if (!$linea_factura) abort(404);
 
-        $factura = ComprasDocEncabezado::get_registro_impresion($linea_factura->compras_doc_encabezado_id);
+        $doc = ComprasDocEncabezado::where('core_empresa_id', Auth::user()->empresa_id)
+            ->where('id', $linea_factura->compras_doc_encabezado_id)->firstOrFail();
+        $bloqueo = (new \App\Compras\Services\EdicionLineaCompraService())->motivoBloqueo($doc);
+        if ($bloqueo) return response('<div class="alert alert-warning">'.e($bloqueo).'</div>', 403);
 
-        // Para facturas sincronizadas por BOT aún sin confirmar, entrada_almacen_id puede ser 0
-        $entrada_almacen_id = (int)$factura->entrada_almacen_id;
-        if ($entrada_almacen_id <= 0) {
-            return '<div class="alert alert-warning" style="margin:15px;">
-                        <strong>Edición no disponible aún:</strong> Esta factura fue sincronizada por el BOT pero aún no ha sido confirmada. Confirme el documento primero para poder editar sus registros.
-                    </div>';
+        $candidatas = InvDocRegistro::whereIn('inv_doc_encabezado_id', array_filter(array_map('intval', explode(',', $doc->entrada_almacen_id))))
+            ->where('inv_producto_id', $linea_factura->producto_id)->where('cantidad', $linea_factura->cantidad)
+            ->whereRaw('ABS(costo_total - ?) < 0.01', [(float)$linea_factura->base_impuesto])->get();
+        if ($candidatas->count() !== 1) {
+            return response('<div class="alert alert-warning">No se pudo identificar de forma única la línea de entrada de almacén.</div>', 403);
         }
-
-        $entrada_almacen = InvDocEncabezado::get_registro_impresion($entrada_almacen_id);
-
-        // Buscar la línea de inventario correspondiente (relajamos el filtro de cantidad
-        // porque puede haber diferido por el factor de conversión de U.M.)
-        $linea_entrada_almacen = InvDocRegistro::where('inv_doc_encabezado_id', $entrada_almacen_id)
-            ->where('inv_producto_id', $linea_factura->producto_id)
-            ->get()
-            ->first();
-
-        if (is_null($linea_entrada_almacen)) {
-            return '<div class="alert alert-warning" style="margin:15px;">
-                        <strong>No se encontró la línea en la entrada de almacén.</strong> Es posible que el producto haya sido mapeado después de confirmar el documento. Por favor contacte al administrador.
-                    </div>';
-        }
+        $linea_entrada_almacen = $candidatas->first();
+        $entrada_almacen = InvDocEncabezado::get_registro_impresion($linea_entrada_almacen->inv_doc_encabezado_id);
 
         $saldo_a_la_fecha = InvMovimiento::get_existencia_actual($linea_entrada_almacen->inv_producto_id, $linea_entrada_almacen->inv_bodega_id, $entrada_almacen->fecha);
 
@@ -1386,239 +1376,21 @@ class CompraController extends TransaccionController
     // MODIFICACIÓN DE REGISTROS DE DOCUMENTOS COMPRAS
     public function doc_registro_guardar(Request $request)
     {
-
-        $linea_registro = ComprasDocRegistro::find($request->linea_factura_id);
-        $doc_encabezado = ComprasDocEncabezado::find($linea_registro->compras_doc_encabezado_id);
-        if ((float)$doc_encabezado->reteica_valor > 0) {
-            return redirect()->back()->with('mensaje_error', 'Esta compra tiene ReteICA contabilizada. Anule y registre nuevamente el documento para modificar sus importes.');
-        }
-
-
-        // NO ACTUALIZA BIEN LA CONTABILIDAD DEL MOV DE TESORERIA,POR LOS MEDIOS DE RECAUDOS
-        //return redirect( 'compras/'.$doc_encabezado->id.'?id='.Input::get('id').'&id_modelo='.Input::get('id_modelo').'&id_transaccion='.Input::get('id_transaccion') )->with('mensaje_error','En estos momentos no se pueden editar registros. Consultar con el administrador.');
-
-        // Verificar si la factura tiene abonos, si tiene no se pueden modificar sus registros
-        $abonos = CxpAbono::where('doc_cxp_transacc_id', $doc_encabezado->core_tipo_transaccion_id)->where('doc_cxp_tipo_doc_id', $doc_encabezado->core_tipo_doc_app_id)->where('doc_cxp_consecutivo', $doc_encabezado->consecutivo)->get()->toArray();
-
-        if (!empty($abonos)) {
-            return redirect('compras/' . $doc_encabezado->id . '?id=' . Input::get('id') . '&id_modelo=' . Input::get('id_modelo') . '&id_transaccion=' . Input::get('id_transaccion'))->with('mensaje_error', 'Los registros de la Factura NO pueden ser modificados. Factura tiene Pagos de CXP aplicados (Tesorería).');
-        }
-
-        $cantidad_movimientos_tesoreria = TesoMovimiento::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $doc_encabezado->consecutivo)
-            ->count();
-
-        if ($doc_encabezado->forma_pago == 'contado' && $cantidad_movimientos_tesoreria > 1) {
-            return redirect('compras/' . $doc_encabezado->id . '?id=' . Input::get('id') . '&id_modelo=' . Input::get('id_modelo') . '&id_transaccion=' . Input::get('id_transaccion'))->with('mensaje_error', 'Los registros de la Factura NO pueden ser modificados. La factura de contado tiene varios movimientos de Tesorería asociados.');
-        }
-
-        $viejo_total_encabezado = $doc_encabezado->valor_total;
-
-        $cantidad = $request->cantidad;
-        $valor_total_descuento = $request->valor_total_descuento;
-        $tasa_descuento = $request->tasa_descuento;
-
-        $precio_unitario = $request->precio_unitario - ($valor_total_descuento / $cantidad);
-
-        $precio_total = $precio_unitario * $cantidad;
-
-        $base_impuesto = $precio_total / (1 + $linea_registro->tasa_impuesto / 100);
-        $valor_impuesto = $precio_total - $base_impuesto;
-
-        // 1. Actualizar total del encabezado de la factura
-        $nuevo_total_encabezado = $doc_encabezado->valor_total - $linea_registro->precio_total + $precio_total;
-        $doc_encabezado->update(
-            ['valor_total' => $nuevo_total_encabezado]
-        );
-
-        // 2. Actualiza total de la cuenta por pagar o Tesorería
-        DocumentosPendientes::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $doc_encabezado->consecutivo)
-            ->update([
-                'valor_documento' => $nuevo_total_encabezado,
-                'saldo_pendiente' => $nuevo_total_encabezado
-            ]);
-
-        TesoMovimiento::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $doc_encabezado->consecutivo)
-            ->update([
-                'valor_movimiento' => $nuevo_total_encabezado * -1
-            ]);
-
-        // 3. Actualiza movimiento de compras
-        ComprasMovimiento::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $doc_encabezado->consecutivo)
-            ->where('inv_producto_id', $linea_registro->inv_producto_id)
-            ->where('cantidad', $linea_registro->cantidad)
-            ->where('precio_unitario', $linea_registro->precio_unitario)
-            ->update([
-                'precio_unitario' => $precio_unitario,
-                'cantidad' => $cantidad,
-                'precio_total' => $precio_total,
-                'base_impuesto' => $base_impuesto,
-                'valor_impuesto' => $valor_impuesto,
-                'tasa_descuento' => $tasa_descuento,
-                'valor_total_descuento' => $valor_total_descuento
-            ]);
-
-        // 4. Actualizar movimiento contable del registro de la factura
-        // IVA descontable (DB)
-        // Si se ha liquidado impuestos en la transacción
-        if ($linea_registro->tasa_impuesto > 0) {
-            $cta_impuesto_compras_id = InvProducto::get_cuenta_impuesto_compras($linea_registro->inv_producto_id);
-            ContabMovimiento::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-                ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-                ->where('consecutivo', $doc_encabezado->consecutivo)
-                ->where('inv_producto_id', $linea_registro->inv_producto_id)
-                ->where('cantidad', $linea_registro->cantidad)
-                ->where('valor_debito', $linea_registro->valor_impuesto)
-                ->where('contab_cuenta_id', $cta_impuesto_compras_id)
-                ->update([
-                    'valor_debito' => $valor_impuesto,
-                    'valor_saldo' => $valor_impuesto,
-                    'cantidad' => $cantidad,
-                    'base_impuesto' => $base_impuesto,
-                    'valor_impuesto' => $valor_impuesto
-                ]);
-        }
-
-
-        $producto = InvProducto::find($linea_registro->inv_producto_id);
-        $motivo = InvMotivo::find($linea_registro->inv_motivo_id);
-
-        if ($producto->tipo == 'producto') {
-            // Se toma la cuenta del motivo
-            $cta_contrapartida_id = $motivo->cta_contrapartida_id;
-        } else {
-            // Se toma la cuenta del Grupo de Inventarios
-            $cta_contrapartida_id = InvProducto::get_cuenta_inventarios($producto->id);
-        }
-
-        ContabMovimiento::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $doc_encabezado->consecutivo)
-            ->where('inv_producto_id', $linea_registro->inv_producto_id)
-            ->where('cantidad', $linea_registro->cantidad)
-            ->where('valor_debito', $linea_registro->base_impuesto)
-            ->where('contab_cuenta_id', $cta_contrapartida_id)
-            ->update([
-                'valor_debito' => $base_impuesto,
-                'valor_saldo' => $base_impuesto,
-                'cantidad' => $cantidad,
-                'base_impuesto' => $base_impuesto,
-                'valor_impuesto' => $valor_impuesto
-            ]);
-
-
-        // Contabilizar Cta. Por Pagar (CR) o Caja/Banco Si es cuenta por pagar
-        ContabMovimiento::where('core_tipo_transaccion_id', $doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $doc_encabezado->consecutivo)
-            ->where('valor_debito', 0)
-            ->where('valor_credito', $viejo_total_encabezado * -1)
-            ->update([
-                'valor_credito' => $nuevo_total_encabezado * -1,
-                'valor_saldo' => $nuevo_total_encabezado * -1
-            ]);
-
-        // 5. Actualizar el registro del documento de inventario
-        $inv_doc_encabezado = InvDocEncabezado::find($doc_encabezado->entrada_almacen_id);
-        //$costo_total_actual = $costo_unitario_actual * $linea_registro->cantidad;
-
-        $tasa_impuesto = (float)$linea_registro->tasa_impuesto;
-
-        $costo_total_actual = $linea_registro->precio_total / (1 + $tasa_impuesto / 100);
-        $costo_unitario = $precio_unitario / (1 + $tasa_impuesto / 100);
-        $costo_total = $costo_unitario * $cantidad;
-        $inv_doc_registro = InvDocRegistro::where('inv_doc_encabezado_id', $doc_encabezado->entrada_almacen_id)
-            ->where('inv_producto_id', $linea_registro->inv_producto_id)
-            ->where('cantidad', $linea_registro->cantidad)
-            ->get()
-            ->first();
-
-        $inv_doc_registro->update([
-            'costo_unitario' => $costo_unitario,
-            'cantidad' => $cantidad,
-            'costo_total' => $costo_total
+        $this->validate($request, [
+            'linea_factura_id'=>'required|integer|min:1',
+            'cantidad'=>'required|numeric|min:0.000001|max:9999999999999',
+            'precio_unitario'=>'required|numeric|min:0.000001|max:9999999999999',
+            'tasa_descuento'=>'required|numeric|min:0|max:100',
         ]);
-
-        // 6. Actualiza movimiento de inventarios
-        InvMovimiento::where('core_tipo_transaccion_id', $inv_doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $inv_doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $inv_doc_encabezado->consecutivo)
-            ->where('inv_producto_id', $linea_registro->inv_producto_id)
-            ->where('cantidad', $linea_registro->cantidad)
-            ->update([
-                'costo_unitario' => $costo_unitario,
-                'cantidad' => $cantidad,
-                'costo_total' => $costo_total
-            ]);
-
-        // Se CALCULA el costo promedio del movimiento, si no existe será el enviado en el request
-
-        $average_cost_serv = new AverageCost();
-        $costo_prom = $average_cost_serv->calculate_average_cost($inv_doc_registro->inv_bodega_id, $linea_registro->inv_producto_id, $costo_unitario, $doc_encabezado->fecha, $cantidad);
-
-        // Actualizo/Almaceno el costo promedio
-        $average_cost_serv->set_costo_promedio($inv_doc_registro->inv_bodega_id, $linea_registro->inv_producto_id, $costo_prom);
-
-        // 7. Actualizar movimiento contable del registro del documento de inventario
-        // Inventarios (DB)
-        $cta_inventarios_id = InvProducto::get_cuenta_inventarios($linea_registro->inv_producto_id);
-        ContabMovimiento::where('core_tipo_transaccion_id', $inv_doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $inv_doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $inv_doc_encabezado->consecutivo)
-            ->where('inv_producto_id', $linea_registro->inv_producto_id)
-            ->where('cantidad', $linea_registro->cantidad)
-            //->where('valor_debito', $costo_total_actual)
-            ->where('contab_cuenta_id', $cta_inventarios_id)
-            ->update([
-                'valor_debito' => $costo_total,
-                'valor_saldo' => $costo_total,
-                'cantidad' => $cantidad
-            ]);
-
-
-        $motivo = InvMotivo::find($inv_doc_registro->inv_motivo_id);
-
-        if ($producto->tipo == 'producto') {
-            // Se toma la cuenta del motivo
-            $cta_contrapartida_id = $motivo->cta_contrapartida_id;
-        } else {
-            // Se toma la cuenta del Grupo de Inventarios
-            $cta_contrapartida_id = InvProducto::get_cuenta_inventarios($producto->id);
+        $linea = ComprasDocRegistro::findOrFail($request->linea_factura_id);
+        $doc = ComprasDocEncabezado::where('core_empresa_id', Auth::user()->empresa_id)
+            ->where('id', $linea->compras_doc_encabezado_id)->firstOrFail();
+        $url = 'compras/'.$doc->id.'?id='.$request->id.'&id_modelo='.$request->id_modelo.'&id_transaccion='.$request->id_transaccion;
+        try {
+            (new \App\Compras\Services\EdicionLineaCompraService())->guardar($linea->id, $request->only('cantidad','precio_unitario','tasa_descuento'));
+        } catch (\InvalidArgumentException $e) {
+            return redirect($url)->with('mensaje_error', $e->getMessage());
         }
-
-        ContabMovimiento::where('core_tipo_transaccion_id', $inv_doc_encabezado->core_tipo_transaccion_id)
-            ->where('core_tipo_doc_app_id', $inv_doc_encabezado->core_tipo_doc_app_id)
-            ->where('consecutivo', $inv_doc_encabezado->consecutivo)
-            ->where('inv_producto_id', $linea_registro->inv_producto_id)
-            ->where('cantidad', $linea_registro->cantidad)
-            //->where('valor_credito', ($costo_total_actual * -1) )
-            ->where('contab_cuenta_id', $cta_contrapartida_id)
-            ->update([
-                'valor_credito' => $costo_total * -1,
-                'valor_saldo' => $costo_total * -1,
-                'cantidad' => $cantidad
-            ]);
-
-
-        // 8. Actualizar el registro del documento de factura
-        $linea_registro->update([
-            'precio_unitario' => $precio_unitario,
-            'cantidad' => $cantidad,
-            'precio_total' => $precio_total,
-            'base_impuesto' => $base_impuesto,
-            'valor_impuesto' => $valor_impuesto,
-            'tasa_descuento' => $tasa_descuento,
-            'valor_total_descuento' => $valor_total_descuento
-        ]);
-
-
-        return redirect('compras/' . $doc_encabezado->id . '?id=' . Input::get('id') . '&id_modelo=' . Input::get('id_modelo') . '&id_transaccion=' . Input::get('id_transaccion'))->with('flash_message', 'El registro de la Factura de compras fue MODIFICADO correctamente.');
+        return redirect($url)->with('flash_message', 'El registro de la Factura de compras fue MODIFICADO correctamente.');
     }
 }
