@@ -40,6 +40,12 @@ class ComprasBotConfirmationTest extends TestCase
         }
         $user = App\User::whereNotNull('empresa_id')->firstOrFail();
         $this->be($user); $this->company = $user->empresa_id;
+        $this->registrarPermisosEdicion();
+        foreach (['compras_bloquear_edicion_lineas_contado','compras_bloquear_edicion_lineas_credito'] as $name) {
+            $permiso = Spatie\Permission\Models\Permission::where('name',$name)->firstOrFail();
+            if (!$user->hasPermissionTo($permiso)) $user->givePermissionTo($permiso);
+        }
+        $user->load(['roles','permissions']);
         config(['configuracion.liquidacion_impuestos'=>1,'compras.maneja_retenciones_fuente'=>0,
             'compras.ocultar_cantidad_lineas'=>0,'compras.ea_tipo_transaccion_id'=>35,'compras.ea_modelo_id'=>165,'inventarios.maneja_costo_promedio_por_bodegas'=>0]);
         $this->cashAccount = $this->account('Caja prueba'); $this->bankAccount = $this->account('Banco prueba');
@@ -266,6 +272,105 @@ class ComprasBotConfirmationTest extends TestCase
         $payments=function($document){return TesoMovimiento::where($this->key($document))->select('teso_medio_recaudo_id','teso_caja_id','teso_cuenta_bancaria_id','valor_movimiento')->orderBy('teso_medio_recaudo_id')->get()->toArray();};
         $this->assertEquals($payments($normal),$payments($doc));
         $this->assertEquals(InvDocRegistro::where('inv_doc_encabezado_id',$normal->entrada_almacen_id)->sum('costo_total'),InvDocRegistro::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'));
+    }
+
+    protected function registrarPermisosEdicion()
+    {
+        require_once base_path('database/migrations/2026_12_10_000001_register_compras_line_edit_block_permissions.php');
+        $migracion = new RegisterComprasLineEditBlockPermissions();
+        $migracion->up();
+        return $migracion;
+    }
+
+    public function test_migracion_registra_dos_permisos_sin_asignarlos_y_es_idempotente()
+    {
+        $roles = DB::table('role_has_permissions')->count();
+        $usuarios = DB::table('user_has_permissions')->count();
+        $migracion = $this->registrarPermisosEdicion();
+        $names = [App\Compras\Services\EdicionLineaCompraService::PERMISO_EDITAR_CONTADO,
+            App\Compras\Services\EdicionLineaCompraService::PERMISO_EDITAR_CREDITO];
+        $ids = DB::table('permissions')->whereIn('name',$names)->orderBy('name')->lists('id');
+        $this->assertCount(2,$ids);
+        $this->assertEquals($roles,DB::table('role_has_permissions')->count());
+        $this->assertEquals($usuarios,DB::table('user_has_permissions')->count());
+        $permiso = Spatie\Permission\Models\Permission::where('name',$names[1])->first();
+        $migracion->up();
+        $this->assertEquals($ids,DB::table('permissions')->whereIn('name',$names)->orderBy('name')->lists('id'));
+        $this->assertTrue(DB::table('user_has_permissions')->where('permission_id',$permiso->id)->where('user_id',Auth::id())->exists());
+        $migracion->down();
+        $this->assertEquals(0,DB::table('permissions')->whereIn('name',$names)->count());
+        $this->assertEquals(0,DB::table('user_has_permissions')->whereIn('permission_id',$ids)->count());
+    }
+
+    public function modalidadesBloqueoEdicion()
+    {
+        return [['credito',false],['credito',true],['contado',false],['contado',true]];
+    }
+
+    /** @dataProvider modalidadesBloqueoEdicion */
+    public function test_show_oculta_botones_sin_permiso_y_protege_formulario_y_guardado($forma, $porRol)
+    {
+        if ($forma === 'credito') $doc = $this->facturaEditable();
+        else {
+            $doc = $this->invoice();
+            (new CompraConfirmationService())->confirm($doc,$this->payments());
+            $doc = $doc->fresh();
+        }
+        $permiso = Spatie\Permission\Models\Permission::where('name','compras_bloquear_edicion_lineas_'.$forma)->firstOrFail();
+        Auth::user()->revokePermissionTo($permiso);
+        Auth::user()->load(['roles','permissions']);
+        $service = new App\Compras\Services\EdicionLineaCompraService();
+        $this->assertContains('No tiene permiso',$service->motivoBloqueo($doc));
+        $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+        Input::replace(['linea_registro_id'=>$doc->lineas_registros()->first()->id]);
+        $form = app(App\Http\Controllers\Compras\CompraController::class)->get_formulario_edit_registro();
+        $this->assertEquals(403,$form->getStatusCode());
+        $antes = $this->snapshotEdicion($doc);
+        $this->guardarEdicion($doc);
+        $this->assertContains('No tiene permiso',session('mensaje_error'));
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+        if ($porRol) {
+            $rol = Spatie\Permission\Models\Role::firstOrFail()->replicate();
+            $rol->name = 'Edición líneas compras prueba'; $rol->save();
+            $rol->givePermissionTo($permiso);
+            Auth::user()->assignRole($rol);
+        } else Auth::user()->givePermissionTo($permiso);
+        Auth::user()->load(['roles','permissions']);
+        if ($forma === 'contado') {
+            $this->assertContains('pagos aplicados',$service->motivoBloqueo($doc));
+            $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+        } else {
+            $this->assertNull($service->motivoBloqueo($doc));
+            $this->assertContains('btn_editar_registro',$this->htmlLineas($doc));
+            $this->guardarEdicion($doc);
+            $this->assertEquals(321.3,$doc->fresh()->valor_total,'',0.001);
+        }
+    }
+
+    public function test_permiso_contado_no_habilita_credito_y_viceversa()
+    {
+        $doc = $this->facturaEditable();
+        $credito = Spatie\Permission\Models\Permission::where('name',App\Compras\Services\EdicionLineaCompraService::PERMISO_EDITAR_CREDITO)->firstOrFail();
+        $contadoPermiso = Spatie\Permission\Models\Permission::where('name',App\Compras\Services\EdicionLineaCompraService::PERMISO_EDITAR_CONTADO)->firstOrFail();
+        Auth::user()->revokePermissionTo($credito); Auth::user()->load(['roles','permissions']);
+        $service = new App\Compras\Services\EdicionLineaCompraService();
+        $this->assertContains('No tiene permiso',$service->motivoBloqueo($doc));
+        $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
+        Auth::user()->givePermissionTo($credito); Auth::user()->revokePermissionTo($contadoPermiso);
+        Auth::user()->load(['roles','permissions']);
+        $this->assertNull($service->motivoBloqueo($doc));
+        $this->assertContains('btn_editar_registro',$this->htmlLineas($doc));
+        $contado = clone $doc; $contado->forma_pago = 'contado';
+        $this->assertContains('No tiene permiso',$service->motivoBloqueo($contado));
+    }
+
+    public function test_show_no_muestra_edicion_si_el_permiso_no_esta_registrado()
+    {
+        $doc = $this->facturaEditable();
+        $permiso = Spatie\Permission\Models\Permission::where('name',App\Compras\Services\EdicionLineaCompraService::PERMISO_EDITAR_CREDITO)->firstOrFail();
+        Auth::user()->revokePermissionTo($permiso); $permiso->delete();
+        Auth::user()->load(['roles','permissions']);
+        $this->assertNotContains('btn_editar_registro',$this->htmlLineas($doc));
     }
 
     protected function facturaEditable($esProducto = true)

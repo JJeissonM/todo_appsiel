@@ -17,9 +17,13 @@ use App\Inventarios\Services\AverageCost;
 use App\Tesoreria\TesoMovimiento;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Permission;
 
 class EdicionLineaCompraService
 {
+    const PERMISO_EDITAR_CONTADO = 'compras_bloquear_edicion_lineas_contado';
+    const PERMISO_EDITAR_CREDITO = 'compras_bloquear_edicion_lineas_credito';
+
     public function filtros($doc)
     {
         return ['core_empresa_id'=>$doc->core_empresa_id, 'core_tipo_transaccion_id'=>$doc->core_tipo_transaccion_id,
@@ -30,6 +34,12 @@ class EdicionLineaCompraService
     {
         if ($doc->estado !== 'Activo' || !in_array((int)$doc->core_tipo_transaccion_id, [25,48])) {
             return 'Solo se pueden editar líneas de facturas de compra activas.';
+        }
+        $permisos = ['contado'=>self::PERMISO_EDITAR_CONTADO, 'credito'=>self::PERMISO_EDITAR_CREDITO];
+        $permiso = isset($permisos[$doc->forma_pago]) ? Permission::where('name',$permisos[$doc->forma_pago])->first() : null;
+        // Se conservan los identificadores existentes; tener el permiso es requisito para editar.
+        if (!Auth::user() || !$permiso || !Auth::user()->hasPermissionTo($permiso)) {
+            return 'No tiene permiso para editar líneas de facturas de compras de '.$doc->forma_pago.'.';
         }
         if (CxpAbono::where('core_empresa_id',$doc->core_empresa_id)->where('doc_cxp_transacc_id',$doc->core_tipo_transaccion_id)
             ->where('doc_cxp_tipo_doc_id',$doc->core_tipo_doc_app_id)->where('doc_cxp_consecutivo',$doc->consecutivo)->exists()

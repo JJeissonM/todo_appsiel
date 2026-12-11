@@ -1,4 +1,4 @@
-<?php $bloqueo_edicion_lineas = (new \App\Compras\Services\EdicionLineaCompraService())->motivoBloqueo($doc_encabezado); ?>
+<?php $puede_editar_lineas = (new \App\Compras\Services\EdicionLineaCompraService())->motivoBloqueo($doc_encabezado) === null; ?>
 @if($doc_encabezado->cta_x_pagar_id && $doc_encabezado->cuenta_por_pagar_directa)
 <p><strong>Cuenta por pagar directa:</strong>
     {{ $doc_encabezado->cuenta_por_pagar_directa->codigo }} — {{ $doc_encabezado->cuenta_por_pagar_directa->descripcion }}
@@ -66,7 +66,7 @@
                     <td style="text-align: right;"> ${{ number_format( $linea->valor_impuesto, 0, ',', '.') }} </td>
                     <td style="text-align: right;"> ${{ number_format( $linea->precio_total, 2, ',', '.') }} </td>
                     <td class="text-center">
-                        @if(!$bloqueo_edicion_lineas && !$docs_relacionados[1])
+                        @if($puede_editar_lineas && !$docs_relacionados[1])
                             @if($es_pendiente)
                                 <button class="btn btn-default btn-xs" type="button" title="Debes mapear el producto al final de la página primero" disabled><i class="fa fa-ban"></i></button>
                             @else
