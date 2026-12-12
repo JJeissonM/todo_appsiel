@@ -1,9 +1,9 @@
 <style>
 @page { margin: 22px; }
-body { font-family: DejaVu Sans, sans-serif; font-size: 11pt; line-height: 1.3; color: #222; }
+body { font-family: DejaVu Sans, sans-serif; font-size: 9pt; line-height: 1.15; color: #222; }
 table { width:100%; border-collapse:collapse; }
-.tabla-balance { table-layout:fixed; font-size:11pt; }
-.tabla-balance th, .tabla-balance td { padding:7px 4px; border-bottom:1px solid #e5e7eb; word-wrap:break-word; }
+.tabla-balance { table-layout:fixed; font-size:9pt; }
+.tabla-balance th, .tabla-balance td { padding:5px 3px; border-bottom:1px solid #e5e7eb; word-wrap:break-word; }
 .tabla-balance th { font-weight:bold; }
 thead { display:table-header-group; }
 tr { page-break-inside:avoid; }
@@ -15,21 +15,22 @@ tr { page-break-inside:avoid; }
 .positive { color:#2268ac; }
 .muted { color:#555; }
 .block { page-break-before:always; }
-h3 { text-align:center; margin:12px 0; font-size:14pt; }
-h4 { margin:14px 0 7px; font-size:12pt; }
+h3 { text-align:center; margin:12px 0; font-size:12pt; }
+h4 { margin:14px 0 7px; font-size:10pt; }
 .conventions td { padding:4px; border-bottom:1px solid #eee; }
-.headempresa, .headdoc { padding:8px; border:1px solid #aaa; }
+.headempresa, .headdoc { padding:6px; }
+.document-header > tbody > tr > td { vertical-align:top; border:1px solid #bbb; }
 </style>
-<table style="width: 100%; border-collapse: collapse;">
+<table class="document-header" style="width: 100%; border-collapse: collapse;">
     <tr>
-        <td width="55%" style="border: none;">
+        <td width="55%" style="vertical-align:top; border:1px solid #bbb;">
             <div class="headempresa">
-                @include( 'core.dis_formatos.plantillas.banner_logo_datos_empresa', [ 'vista' => 'show' ] )
+                @include( 'core.dis_formatos.plantillas.banner_logo_datos_empresa', [ 'vista' => 'show', 'tamano_letra' => 12, 'alto_logo' => 65, 'ancho_logo' => 90 ] )
             </div>
         </td>
-        <td style="border: none;">
+        <td style="vertical-align:top; border:1px solid #bbb;">
             <div class="headdoc">
-                <b style="font-size: 1.5em; text-align: center; display: block;">{{ $doc_encabezado->documento_transaccion_descripcion }}</b>
+                <b style="font-size: 11pt; text-align: center; display: block;">{{ $doc_encabezado->documento_transaccion_descripcion }}</b>
                 <br/>
                 <b>Documento:</b> {{ $doc_encabezado->documento_transaccion_prefijo_consecutivo }}
                 <br/>
@@ -62,14 +63,15 @@ h4 { margin:14px 0 7px; font-size:12pt; }
 @php
     $entries = count(array_filter($columns, function ($column) { return $column->tipo === 'entradas'; }));
     $exits = count($columns) - $entries;
-    $numberWidth = 72 / (count($columns) + 4);
+    $numberWidth = 60 / (count($columns) + 4);
 @endphp
+<p class="muted">Período: {{ $datos_balance['fecha_desde'] }} a {{ $datos_balance['fecha_hasta'] }}{{ empty($datos_balance['turno']) ? ' · Día completo (sin turno asociado)' : ' · Turno operativo' }}</p>
 @if(count($presentation['blocks']) > 1)
 <p class="muted">Bloque {{ $blockIndex + 1 }} de {{ count($presentation['blocks']) }}. Los saldos incluyen todos los motivos, también los de otros bloques.</p>
 @endif
 <table class="tabla-balance">
 <colgroup>
-<col style="width:5%"><col style="width:23%">
+<col style="width:5%"><col style="width:35%">
 @for($n = 0; $n < count($columns) + 4; $n++)
 <col style="width:{{ $numberWidth }}%">
 @endfor

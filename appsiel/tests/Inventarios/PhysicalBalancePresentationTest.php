@@ -25,7 +25,7 @@ class PhysicalBalancePresentationTest extends TestCase
         $this->assertSame(1, $result['columns'][0]->id);
     }
 
-    public function test_muchos_motivos_se_dividen_sin_perder_columnas()
+    public function test_muchos_motivos_permanecen_en_una_sola_tabla()
     {
         $reasons = [];
         $values = [];
@@ -38,9 +38,8 @@ class PhysicalBalancePresentationTest extends TestCase
             'items' => [(object)['salidas_por_motivo' => $values]],
         ]);
         $this->assertCount(25, $result['columns']);
-        $this->assertCount(5, $result['blocks']);
-        $this->assertCount(5, $result['blocks'][0]);
-        $this->assertCount(5, $result['blocks'][4]);
-        $this->assertSame(25, $result['blocks'][4][4]->id);
+        $this->assertCount(1, $result['blocks']);
+        $this->assertCount(25, $result['blocks'][0]);
+        $this->assertSame(25, $result['blocks'][0][24]->id);
     }
 }

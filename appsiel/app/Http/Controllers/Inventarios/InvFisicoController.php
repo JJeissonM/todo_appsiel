@@ -472,7 +472,12 @@ class InvFisicoController extends TransaccionController
         {
             $orientacion = 'landscape';
             $vista = 'inventarios.inventario_fisico.balance_inventarios';
-            $datos_balance = $this->preparar_datos_balance_inventario_fisico( $id, $ajuste_documento_ids );
+            try {
+                $datos_balance = $this->preparar_datos_balance_inventario_fisico( $id, $ajuste_documento_ids );
+            } catch (\InvalidArgumentException $exception) {
+                return redirect('inv_fisico/' . $id . '?id=8&id_modelo=151&id_transaccion=27')
+                    ->with('mensaje_error', $exception->getMessage());
+            }
         }
 
         $documento_vista = View::make( $vista, compact('doc_encabezado', 'doc_registros', 'empresa', 'datos_balance' ) )->render();
@@ -492,12 +497,18 @@ class InvFisicoController extends TransaccionController
         $fecha = \Carbon\Carbon::parse( $doc_encabezado->fecha )->format('Y-m-d');
         $inv_bodega_id = (int)$doc_encabezado->inv_bodega_id;
         $core_empresa_id = (int)$doc_encabezado->core_empresa_id;
-        $hora_inicio = $doc_encabezado->hora_inicio;
-        $hora_finalizacion = $doc_encabezado->hora_finalizacion;
-        $shift_service = new \App\Inventarios\Services\InventoryPhysicalShiftService();
-        $shift_range = $shift_service->isEnabled()
-            ? $shift_service->getRange($fecha, $hora_inicio, $hora_finalizacion)
-            : null;
+        // La asociación persistida conserva el modo histórico del documento,
+        // aunque posteriormente cambie la configuración de la empresa.
+        $turno = null;
+        if ((int)$doc_encabezado->turno_operativo_id > 0) {
+            $turno = DB::table('core_turnos_operativos')
+                ->where('id', $doc_encabezado->turno_operativo_id)
+                ->where('core_empresa_id', $core_empresa_id)->first();
+        }
+        $shift_range = \App\Inventarios\Services\PhysicalBalancePeriod::range($doc_encabezado, $turno);
+        if ($shift_range) {
+            $fecha = $shift_range['opening_date'];
+        }
 
         $lineas = InvDocRegistro::where('inv_doc_encabezado_id', $id)
                     ->orderBy('id')
@@ -550,7 +561,9 @@ class InvFisicoController extends TransaccionController
                             ->where('inv_movimientos.inv_bodega_id', $inv_bodega_id)
                             ->where('inv_movimientos.core_empresa_id', $core_empresa_id)
                             ->whereIn('inv_movimientos.inv_producto_id', $item_ids)
-                            ->antesTurnoInventarioFisico($fecha, $hora_inicio, $hora_finalizacion)
+                            ->where(function ($query) use ($fecha, $shift_range) {
+                                \App\Inventarios\Services\PhysicalBalancePeriod::before($query, $fecha, $shift_range);
+                            })
                             ->where(function ($query) use ($ajuste_documento_ids) {
                                 $query->whereNotIn('inv_movimientos.inv_doc_encabezado_id', $ajuste_documento_ids)
                                     ->orWhereNull('inv_movimientos.inv_doc_encabezado_id');
@@ -568,7 +581,9 @@ class InvFisicoController extends TransaccionController
                             ->leftJoin('inv_motivos','inv_motivos.id','=','inv_movimientos.inv_motivo_id')
                             ->where('inv_movimientos.inv_bodega_id', $inv_bodega_id)
                             ->where('inv_movimientos.core_empresa_id', $core_empresa_id)
-                            ->duranteTurnoInventarioFisicoIncluyendoDocumentos($fecha, $hora_inicio, $hora_finalizacion, $ajuste_documento_ids)
+                            ->where(function ($query) use ($fecha, $shift_range, $ajuste_documento_ids) {
+                                \App\Inventarios\Services\PhysicalBalancePeriod::during($query, $fecha, $shift_range, $ajuste_documento_ids);
+                            })
                             ->whereRaw("COALESCE(inv_motivos.movimiento, CASE WHEN inv_movimientos.cantidad >= 0 THEN 'entrada' ELSE 'salida' END) = ?", ['entrada'])
                             ->whereIn('inv_movimientos.inv_producto_id', $item_ids)
                             ->select(
@@ -586,7 +601,9 @@ class InvFisicoController extends TransaccionController
                             ->leftJoin('inv_motivos','inv_motivos.id','=','inv_movimientos.inv_motivo_id')
                             ->where('inv_movimientos.inv_bodega_id', $inv_bodega_id)
                             ->where('inv_movimientos.core_empresa_id', $core_empresa_id)
-                            ->duranteTurnoInventarioFisicoIncluyendoDocumentos($fecha, $hora_inicio, $hora_finalizacion, $ajuste_documento_ids)
+                            ->where(function ($query) use ($fecha, $shift_range, $ajuste_documento_ids) {
+                                \App\Inventarios\Services\PhysicalBalancePeriod::during($query, $fecha, $shift_range, $ajuste_documento_ids);
+                            })
                             ->whereRaw("COALESCE(inv_motivos.movimiento, CASE WHEN inv_movimientos.cantidad >= 0 THEN 'entrada' ELSE 'salida' END) = ?", ['salida'])
                             ->whereIn('inv_movimientos.inv_producto_id', $item_ids)
                             ->select(

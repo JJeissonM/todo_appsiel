@@ -38,7 +38,7 @@ class PhysicalBalancePresentation
                     'tipo' => $type, 'sigla' => $label];
             }
         }
-        // Anchura acotada incluso si todos los motivos tienen cantidades.
-        return ['columns' => $columns, 'blocks' => empty($columns) ? [[]] : array_chunk($columns, 5)];
+        // Presentar todos los motivos visibles en una sola tabla.
+        return ['columns' => $columns, 'blocks' => [$columns]];
     }
 }
