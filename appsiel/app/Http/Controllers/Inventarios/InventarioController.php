@@ -982,7 +982,12 @@ class InventarioController extends TransaccionController
         if ($request->has('hora_finalizacion')) {
             $doc_encabezado->hora_finalizacion = $request->hora_finalizacion;
         }
-        //$doc_encabezado->core_tercero_id = $request->core_tercero_id;
+        if ($request->exists('core_tercero_id')) {
+            $this->validate($request, [
+                'core_tercero_id' => 'required|integer|exists:core_terceros,id',
+            ]);
+            $doc_encabezado->core_tercero_id = (int)$request->core_tercero_id;
+        }
         $doc_encabezado->modificado_por = Auth::user()->email;
         $doc_encabezado->save();
 
