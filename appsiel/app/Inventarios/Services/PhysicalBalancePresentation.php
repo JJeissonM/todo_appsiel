@@ -39,6 +39,6 @@ class PhysicalBalancePresentation
             }
         }
         // Anchura acotada incluso si todos los motivos tienen cantidades.
-        return ['columns' => $columns, 'blocks' => empty($columns) ? [[]] : array_chunk($columns, 8)];
+        return ['columns' => $columns, 'blocks' => empty($columns) ? [[]] : array_chunk($columns, 5)];
     }
 }

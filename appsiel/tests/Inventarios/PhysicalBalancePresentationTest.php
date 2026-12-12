@@ -38,9 +38,9 @@ class PhysicalBalancePresentationTest extends TestCase
             'items' => [(object)['salidas_por_motivo' => $values]],
         ]);
         $this->assertCount(25, $result['columns']);
-        $this->assertCount(4, $result['blocks']);
-        $this->assertCount(8, $result['blocks'][0]);
-        $this->assertCount(1, $result['blocks'][3]);
-        $this->assertSame(25, $result['blocks'][3][0]->id);
+        $this->assertCount(5, $result['blocks']);
+        $this->assertCount(5, $result['blocks'][0]);
+        $this->assertCount(5, $result['blocks'][4]);
+        $this->assertSame(25, $result['blocks'][4][4]->id);
     }
 }

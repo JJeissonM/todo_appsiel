@@ -209,6 +209,7 @@
 
 
 		    $(document).on('keyup','.input_cantidad',function(event){
+                if ($.trim($(this).val()) === '') { $(this).val('0'); }
 
 		    	var fila = $(this).closest("tr");
 		    	var fila_siguiente = fila.next('tr');
@@ -238,11 +239,16 @@
 
 		    function cambiar_input_cantidad_a_texto( fila, control_input )
 		    {
+                if (Number(control_input) === 0) {
+                    fila.find('input.input_cantidad').val('0');
+                    return;
+                }
 		    	fila.find('input.input_cantidad').parent().html( '<div style="display: inline;"> <div class="elemento_modificar" title="Doble click para modificar."> ' + control_input + '</div> </div>' );
 		    }
 
 
 		    $(document).on('blur','.input_cantidad',function(){
+                if ($.trim($(this).val()) === '') { $(this).val('0'); }
 
 		    	if ( $(this).val() != '' ) {
 
@@ -290,6 +296,26 @@
 			$('#btn_guardar').click(function(event){
 				event.preventDefault();
 
+                // tableToJSON lee texto: consolidar también inputs sin blur.
+                var cantidades_validas = true;
+                $('#ingreso_productos td.lbl_cantidad').each(function () {
+                    var celda = $(this), input = celda.find('input');
+                    var valor = $.trim(input.length ? input.val() : celda.text());
+                    if (valor === '') { valor = '0'; }
+                    if (!$.isNumeric(valor) || !isFinite(Number(valor))) {
+                        cantidades_validas = false;
+                        return;
+                    }
+                    celda.html('<div class="elemento_modificar">' + Number(valor) + '</div>');
+                    var fila = celda.closest('tr');
+                    fila.find('td.lbl_costo_total').text(Number(valor) * parseFloat(fila.find('td.lbl_costo_unitario').text()));
+                });
+                if (!cantidades_validas) {
+                    alert('Revise las cantidades: deben ser números válidos.');
+                    return false;
+                }
+                calcular_totales();
+
 				if ( !validar_requeridos() )
 				{
 					return false;	
@@ -297,9 +323,9 @@
 				  	
 				var total_cantidad = parseFloat( $('#total_cantidad').text() );
 
-				if(  !$.isNumeric(total_cantidad) || total_cantidad <= 0  )
+				if(  !$.isNumeric(total_cantidad) || $('#ingreso_productos td.lbl_cantidad').length === 0  )
 				{
-					alert('No ha ninguna cantidad.');
+					alert('Agregue al menos un producto con una cantidad válida.');
 					$('#inv_producto_id').focus();
 				}else{
 
@@ -336,9 +362,9 @@
 				
 				$('.lbl_cantidad').each(function()
 				{
-					if ( $(this).text() != '' ){
-					    var cantidad = $(this).text();
-					    sum += parseFloat(cantidad);
+					if ( $(this).find('input').length || $(this).text() != '' ){
+					    var cantidad = $(this).find('input').length ? $(this).find('input').val() : $(this).text();
+					    sum += parseFloat($.trim(cantidad) === '' ? '0' : cantidad);
 					}
 				});
 				
@@ -659,6 +685,8 @@
 			function guardar_valor_nuevo()
 			{
 				var valor_nuevo = document.getElementById('valor_nuevo').value;
+                if ($.trim(valor_nuevo) === '') { valor_nuevo = '0'; }
+                if (!$.isNumeric(valor_nuevo) || !isFinite(Number(valor_nuevo))) { return false; }
 
 				// Si no cambió el valor_nuevo, no pasa nada
 				if ( valor_nuevo == valor_actual)
@@ -674,6 +702,9 @@
 				quitar_caja_texto_valor_nuevo();
 
 				recalcular_linea_editada( elemento_padre.closest('tr') );
+                if (Number(valor_nuevo) === 0) {
+                    elemento_padre.closest('td.lbl_cantidad').html('<input type="text" class="input_cantidad" value="0" autocomplete="off">');
+                }
 				calcular_totales();
 			}
 

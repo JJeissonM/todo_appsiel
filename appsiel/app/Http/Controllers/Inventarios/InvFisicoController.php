@@ -346,8 +346,8 @@ class InvFisicoController extends TransaccionController
         { 
             $lineas_registros[$i]->inv_motivo_id = explode("-", $lineas_registros[$i]->motivo)[0];
             $lineas_registros[$i]->costo_unitario = (float)$lineas_registros[$i]->costo_unitario;
-            $lineas_registros[$i]->cantidad = (float)$lineas_registros[$i]->cantidad;
-            $lineas_registros[$i]->costo_total = (float)$lineas_registros[$i]->costo_total;
+            $lineas_registros[$i]->cantidad = (float)($lineas_registros[$i]->cantidad ?? 0);
+            $lineas_registros[$i]->costo_total = $lineas_registros[$i]->cantidad * $lineas_registros[$i]->costo_unitario;
         }
 
         return $lineas_registros;
@@ -961,6 +961,10 @@ class InvFisicoController extends TransaccionController
             $motivo_movimiento = $linea->motivo != null ? $linea->motivo->movimiento : 'entrada';
             $color_motivo = $motivo_movimiento == 'salida' ? 'red' : 'green';
             $cantidad_html = '<div style="display: inline;"> <div class="elemento_modificar" title="Doble click para modificar."> ' . $cantidad . '</div> </div>';
+
+            if (!$dejar_cantidades_vacias && $cantidad == 0) {
+                $cantidad_html = '<input type="text" name="cantidad_' . $linea->inv_producto_id . '" class="input_cantidad" value="0" autocomplete="off">';
+            }
 
             if ( $dejar_cantidades_vacias )
             {

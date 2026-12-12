@@ -312,6 +312,7 @@
 
 
 		    $(document).on('keyup','.input_cantidad',function(event){
+                if ($.trim($(this).val()) === '') { $(this).val('0'); }
 
 		    	var fila = $(this).closest("tr");
 		    	var fila_siguiente = fila.next('tr');
@@ -346,6 +347,7 @@
 
 
 		    $(document).on('blur','.input_cantidad',function(){
+                if ($.trim($(this).val()) === '') { $(this).val('0'); }
 
 		    	if ( $(this).val() != '' ) {
 
@@ -393,6 +395,26 @@
 			$('#btn_guardar').click(function(event){
 				event.preventDefault();
 
+                // tableToJSON lee texto: consolidar también inputs sin blur.
+                var cantidades_validas = true;
+                $('#ingreso_productos td.lbl_cantidad').each(function () {
+                    var celda = $(this), input = celda.find('input');
+                    var valor = $.trim(input.length ? input.val() : celda.text());
+                    if (valor === '') { valor = '0'; }
+                    if (!$.isNumeric(valor) || !isFinite(Number(valor))) {
+                        cantidades_validas = false;
+                        return;
+                    }
+                    celda.html('<div class="elemento_modificar">' + Number(valor) + '</div>');
+                    var fila = celda.closest('tr');
+                    fila.find('td.lbl_costo_total').text(Number(valor) * parseFloat(fila.find('td.lbl_costo_unitario').text()));
+                });
+                if (!cantidades_validas) {
+                    alert('Revise las cantidades: deben ser números válidos.');
+                    return false;
+                }
+                calcular_totales();
+
 				if ( !validar_requeridos() )
 				{
 					return false;	
@@ -400,9 +422,9 @@
 				  	
 				var total_cantidad = parseFloat( $('#total_cantidad').text() );
 
-				if(  !$.isNumeric(total_cantidad) || total_cantidad <= 0  )
+				if(  !$.isNumeric(total_cantidad) || $('#ingreso_productos td.lbl_cantidad').length === 0  )
 				{
-					alert('No ha ninguna cantidad.');
+					alert('Agregue al menos un producto con una cantidad válida.');
 					$('#inv_producto_id').focus();
 				}else{
 
@@ -429,7 +451,7 @@
 				{
 					if ( $(this).text() != '' ){
 					    var cantidad = $(this).text();
-					    sum += parseFloat(cantidad);
+					    sum += parseFloat($.trim(cantidad) === '' ? '0' : cantidad);
 					}
 				});
 				
@@ -750,6 +772,8 @@
 			function guardar_valor_nuevo()
 			{
 				var valor_nuevo = document.getElementById('valor_nuevo').value;
+                if ($.trim(valor_nuevo) === '') { valor_nuevo = '0'; }
+                if (!$.isNumeric(valor_nuevo) || !isFinite(Number(valor_nuevo))) { return false; }
 
 				// Si no cambió el valor_nuevo, no pasa nada
 				if ( valor_nuevo == valor_actual)

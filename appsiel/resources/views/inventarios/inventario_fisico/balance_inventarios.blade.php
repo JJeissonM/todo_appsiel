@@ -1,10 +1,10 @@
 <style>
 @page { margin: 22px; }
-body { font-family: DejaVu Sans, sans-serif; font-size: 9px; color: #222; }
+body { font-family: DejaVu Sans, sans-serif; font-size: 11pt; line-height: 1.3; color: #222; }
 table { width:100%; border-collapse:collapse; }
-.tabla-balance { table-layout:fixed; font-size:8px; }
-.tabla-balance th, .tabla-balance td { padding:5px 3px; border-bottom:1px solid #e5e7eb; word-wrap:break-word; }
-.tabla-balance th { font-weight:normal; }
+.tabla-balance { table-layout:fixed; font-size:11pt; }
+.tabla-balance th, .tabla-balance td { padding:7px 4px; border-bottom:1px solid #e5e7eb; word-wrap:break-word; }
+.tabla-balance th { font-weight:bold; }
 thead { display:table-header-group; }
 tr { page-break-inside:avoid; }
 .num { text-align:right; }
@@ -13,10 +13,10 @@ tr { page-break-inside:avoid; }
 .balance { background:#e5ebf7; color:#294c91; }
 .negative { color:#bf3030; }
 .positive { color:#2268ac; }
-.muted { color:#777; }
+.muted { color:#555; }
 .block { page-break-before:always; }
-h3 { text-align:center; margin:10px 0; }
-h4 { margin:12px 0 5px; }
+h3 { text-align:center; margin:12px 0; font-size:14pt; }
+h4 { margin:14px 0 7px; font-size:12pt; }
 .conventions td { padding:4px; border-bottom:1px solid #eee; }
 .headempresa, .headdoc { padding:8px; border:1px solid #aaa; }
 </style>
