@@ -1,70 +1,25 @@
-<link rel="stylesheet" href="{{ asset("css/stylepdf.css") }}">
-
-<style type="text/css">
-    body {
-        font-size: 12px;
-    }
-
-    h3, h4 {
-        text-align: center;
-        margin: 4px 0;
-    }
-
-    .text-right {
-        text-align: right;
-    }
-
-    .text-center {
-        text-align: center;
-    }
-
-    .text-danger {
-        color: #c00000 !important;
-    }
-
-    .resumen {
-        width: 100%;
-        text-align: center;
-        font-size: 15px;
-        margin: 8px 0 12px 0;
-    }
-
-    .tabla-balance {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    .tabla-balance th {
-        background-color: #d2d2d2 !important;
-        color: #000 !important;
-        border: 1px solid #777;
-        padding: 6px 4px;
-    }
-
-    .tabla-balance thead tr {
-        background-color: #d2d2d2 !important;
-        color: #000 !important;
-    }
-
-    .tabla-balance thead th,
-    .tabla-balance thead th *,
-    .tabla-balance thead tr th,
-    .tabla-balance thead tr th * {
-        color: #000 !important;
-    }
-
-    .tabla-balance td {
-        border-bottom: 1px solid #ddd;
-        padding: 6px 4px;
-    }
-
-    .tabla-balance tfoot td {
-        font-weight: bold;
-        border-top: 2px solid #777;
-        background-color: #fff;
-    }
+<style>
+@page { margin: 22px; }
+body { font-family: DejaVu Sans, sans-serif; font-size: 9px; color: #222; }
+table { width:100%; border-collapse:collapse; }
+.tabla-balance { table-layout:fixed; font-size:8px; }
+.tabla-balance th, .tabla-balance td { padding:5px 3px; border-bottom:1px solid #e5e7eb; word-wrap:break-word; }
+.tabla-balance th { font-weight:normal; }
+thead { display:table-header-group; }
+tr { page-break-inside:avoid; }
+.num { text-align:right; }
+.entradas { background:#e5f3e9; color:#20633c; }
+.salidas { background:#fbe8ea; color:#992b31; }
+.balance { background:#e5ebf7; color:#294c91; }
+.negative { color:#bf3030; }
+.positive { color:#2268ac; }
+.muted { color:#777; }
+.block { page-break-before:always; }
+h3 { text-align:center; margin:10px 0; }
+h4 { margin:12px 0 5px; }
+.conventions td { padding:4px; border-bottom:1px solid #eee; }
+.headempresa, .headdoc { padding:8px; border:1px solid #aaa; }
 </style>
-
 <table style="width: 100%; border-collapse: collapse;">
     <tr>
         <td width="55%" style="border: none;">
@@ -92,74 +47,71 @@
     </tr>
 </table>
 
-<h3>Balance de inventarios</h3>
 
 @php
-    $motivos_entradas = $datos_balance['motivos_entradas'] ?? [];
-    $motivos_salidas = $datos_balance['motivos_salidas'] ?? [];
+    $presentation = \App\Inventarios\Services\PhysicalBalancePresentation::prepare($datos_balance);
+    $format = function ($value) {
+        if ((float)$value == 0.0) return '—';
+        $decimals = abs($value - round($value, 2)) > 0.0000001 ? 4 : 2;
+        return rtrim(rtrim(number_format($value, $decimals, ',', '.'), '0'), ',');
+    };
 @endphp
-
+@foreach($presentation['blocks'] as $blockIndex => $columns)
+<div class="{{ $blockIndex > 0 ? 'block' : '' }}">
+<h3>Balance de inventarios — {{ $doc_encabezado->documento_transaccion_prefijo_consecutivo }}</h3>
+@php
+    $entries = count(array_filter($columns, function ($column) { return $column->tipo === 'entradas'; }));
+    $exits = count($columns) - $entries;
+    $numberWidth = 72 / (count($columns) + 4);
+@endphp
+@if(count($presentation['blocks']) > 1)
+<p class="muted">Bloque {{ $blockIndex + 1 }} de {{ count($presentation['blocks']) }}. Los saldos incluyen todos los motivos, también los de otros bloques.</p>
+@endif
 <table class="tabla-balance">
-    <thead>
-        <tr>
-            <th style="width: 6%;">Cód.</th>
-            <th>Producto</th>
-            <th>S. Inicial</th>
-            @foreach( $motivos_entradas as $motivo_entrada )
-                <th>{{ $motivo_entrada->descripcion }}</th>
-            @endforeach
-            @foreach( $motivos_salidas as $motivo_salida )
-                <th>{{ $motivo_salida->descripcion }}</th>
-            @endforeach
-            <th>S. Final</th>
-            <th>Cant. IF</th>
-            <th>Dif.</th>
-            <th>Observaciones</th>
-        </tr>
-    </thead>
-    <tbody>
-        @foreach( $datos_balance['items'] as $item )
-            <tr>
-                <td class="text-center">{{ $item->id }}</td>
-                <td>{{ $item->descripcion }} ({{ $item->unidad_medida1 }})</td>
-                <td class="text-right">{{ number_format($item->saldo_ini, 2, ',', '.') }}</td>
-                @foreach( $motivos_entradas as $motivo_entrada )
-                    <td class="text-right">{{ number_format($item->entradas_por_motivo[$motivo_entrada->id] ?? 0, 2, ',', '.') }}</td>
-                @endforeach
-                @foreach( $motivos_salidas as $motivo_salida )
-                    @if( $motivo_salida->id == (int)config('inventarios.ai_motivo_salida_id') )
-                    
-                        <td class="text-right text-danger">{{ number_format($item->salidas_por_motivo[$motivo_salida->id] ?? 0, 2, ',', '.') }}</td>
-                    @else                    
-                        <td class="text-right">{{ number_format($item->salidas_por_motivo[$motivo_salida->id] ?? 0, 2, ',', '.') }}</td>
-                    @endif
-                @endforeach
-                <td class="text-right">{{ number_format($item->saldo_fin, 2, ',', '.') }}</td>
-                <td class="text-right">{{ number_format($item->cantidad_if, 2, ',', '.') }}</td>
-                <td class="text-right{{ $item->diferencia < 0 ? ' text-danger' : '' }}">{{ number_format($item->diferencia, 2, ',', '.') }}</td>
-                <td>&nbsp;</td>
-            </tr>
-        @endforeach
-    </tbody>
-    <tfoot>
-        <tr>
-            <td colspan="2"></td>
-            <td class="text-right">{{ number_format($datos_balance['totales']->saldo_ini, 2, ',', '.') }}</td>
-            @foreach( $motivos_entradas as $motivo_entrada )
-                <td class="text-right">{{ number_format($datos_balance['totales']->entradas_por_motivo[$motivo_entrada->id] ?? 0, 2, ',', '.') }}</td>
-            @endforeach
-            @foreach( $motivos_salidas as $motivo_salida )
-                <td class="text-right">{{ number_format($datos_balance['totales']->salidas_por_motivo[$motivo_salida->id] ?? 0, 2, ',', '.') }}</td>
-            @endforeach
-            <td class="text-right">{{ number_format($datos_balance['totales']->saldo_fin, 2, ',', '.') }}</td>
-            <td class="text-right">{{ number_format($datos_balance['totales']->cantidad_if, 2, ',', '.') }}</td>
-            <td class="text-right{{ $datos_balance['totales']->diferencia < 0 ? ' text-danger' : '' }}">{{ number_format($datos_balance['totales']->diferencia, 2, ',', '.') }}</td>
-            <td>&nbsp;</td>
-        </tr>
-    </tfoot>
+<colgroup>
+<col style="width:5%"><col style="width:23%">
+@for($n = 0; $n < count($columns) + 4; $n++)
+<col style="width:{{ $numberWidth }}%">
+@endfor
+</colgroup>
+<thead>
+<tr><th colspan="3"></th>
+@if($entries)<th colspan="{{ $entries }}" class="entradas">ENTRADAS (+)</th>@endif
+@if($exits)<th colspan="{{ $exits }}" class="salidas">SALIDAS (−)</th>@endif
+<th colspan="3" class="balance">BALANCE</th></tr>
+<tr><th>Cód.</th><th style="text-align:left">Producto</th><th class="num">Ini.</th>
+@foreach($columns as $column)<th class="num">{{ $column->sigla }}</th>@endforeach
+<th class="num">Final</th><th class="num">I.F.</th><th class="num">Dif.</th></tr>
+</thead>
+<tbody>
+@forelse($datos_balance['items'] as $item)
+<tr>
+<td>{{ $item->id }}</td><td>{{ $item->descripcion }} <span class="muted">({{ $item->unidad_medida1 }})</span></td>
+<td class="num">{{ $format($item->saldo_ini) }}</td>
+@foreach($columns as $column)
+@php $values = $item->{$column->tipo . '_por_motivo'}; @endphp
+<td class="num">{{ $format($values[$column->id] ?? 0) }}</td>
+@endforeach
+<td class="num {{ $item->saldo_fin < 0 ? 'negative' : '' }}"><b>{{ $format($item->saldo_fin) }}</b></td>
+<td class="num"><b>{{ $format($item->cantidad_if) }}</b></td>
+<td class="num {{ $item->diferencia < 0 ? 'negative' : 'positive' }}">{{ $item->diferencia > 0 ? '+' : '' }}{{ $format($item->diferencia) }}</td>
+</tr>
+@empty
+<tr><td colspan="{{ count($columns) + 6 }}">Sin productos en este inventario físico.</td></tr>
+@endforelse
+</tbody>
 </table>
-
-<br>
-<b>Detalle: &nbsp;&nbsp;</b>
-<br>
-{!! $doc_encabezado->descripcion !!}
+</div>
+@endforeach
+<p class="muted">{{ count($datos_balance['items']) }} productos · {{ count($presentation['columns']) }} motivos con cantidades. Los motivos sin cantidades se omiten.</p>
+<p>Final = Inicial + Entradas + Salidas (con su signo). Diferencia = I.F. − Final. Las cantidades conservan su signo registrado. No se suman productos con unidades diferentes.</p>
+<h4>Tabla de convenciones</h4>
+<table class="conventions">
+<thead><tr><th style="width:14%">Tipo</th><th style="width:14%">Sigla</th><th style="width:8%">ID</th><th>Descripción del motivo</th></tr></thead>
+<tbody>
+@foreach($presentation['columns'] as $column)
+<tr><td class="{{ $column->tipo }}">{{ $column->tipo === 'entradas' ? 'Entrada' : 'Salida' }}</td><td>{{ $column->sigla }}</td><td>{{ $column->id }}</td><td>{{ $column->descripcion }}</td></tr>
+@endforeach
+</tbody></table>
+<p class="muted">Ini.: saldo inicial · Final: saldo del sistema · I.F.: conteo físico · Dif.: diferencia. Siglas calculadas con las iniciales; los sufijos numéricos distinguen coincidencias.</p>
+<p><b>Detalle:</b> {{ strip_tags($doc_encabezado->descripcion) }}</p>

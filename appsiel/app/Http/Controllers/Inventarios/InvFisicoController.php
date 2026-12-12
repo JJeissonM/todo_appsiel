@@ -551,8 +551,12 @@ class InvFisicoController extends TransaccionController
                             ->where('inv_movimientos.core_empresa_id', $core_empresa_id)
                             ->whereIn('inv_movimientos.inv_producto_id', $item_ids)
                             ->antesTurnoInventarioFisico($fecha, $hora_inicio, $hora_finalizacion)
+                            ->where(function ($query) use ($ajuste_documento_ids) {
+                                $query->whereNotIn('inv_movimientos.inv_doc_encabezado_id', $ajuste_documento_ids)
+                                    ->orWhereNull('inv_movimientos.inv_doc_encabezado_id');
+                            })
                             ->select(
-                                'inv_productos.id AS item_id',
+                                'inv_movimientos.inv_producto_id AS item_id',
                                 DB::raw('sum(inv_movimientos.cantidad) as cantidad_total_movimiento')
                             )
                             ->groupBy('inv_movimientos.inv_producto_id')
@@ -565,16 +569,16 @@ class InvFisicoController extends TransaccionController
                             ->where('inv_movimientos.inv_bodega_id', $inv_bodega_id)
                             ->where('inv_movimientos.core_empresa_id', $core_empresa_id)
                             ->duranteTurnoInventarioFisicoIncluyendoDocumentos($fecha, $hora_inicio, $hora_finalizacion, $ajuste_documento_ids)
-                            ->where('inv_motivos.movimiento', 'entrada')
+                            ->whereRaw("COALESCE(inv_motivos.movimiento, CASE WHEN inv_movimientos.cantidad >= 0 THEN 'entrada' ELSE 'salida' END) = ?", ['entrada'])
                             ->whereIn('inv_movimientos.inv_producto_id', $item_ids)
                             ->select(
-                                'inv_productos.id AS item_id',
-                                'inv_motivos.id AS motivo_id',
-                                'inv_motivos.descripcion AS motivo_descripcion',
+                                'inv_movimientos.inv_producto_id AS item_id',
+                                'inv_movimientos.inv_motivo_id AS motivo_id',
+                                DB::raw("COALESCE(inv_motivos.descripcion, 'Motivo no disponible') AS motivo_descripcion"),
                                 DB::raw('sum(inv_movimientos.cantidad) as cantidad_total_movimiento')
                             )
-                            ->groupBy('inv_productos.id', 'inv_motivos.id', 'inv_motivos.descripcion')
-                            ->orderBy('inv_motivos.id')
+                            ->groupBy('inv_movimientos.inv_producto_id', 'inv_movimientos.inv_motivo_id', 'inv_motivos.descripcion')
+                            ->orderBy('inv_movimientos.inv_motivo_id')
                             ->get();
 
         $movimientos_salidas = InvMovimiento::leftJoin('inv_productos','inv_productos.id','=','inv_movimientos.inv_producto_id')
@@ -583,16 +587,16 @@ class InvFisicoController extends TransaccionController
                             ->where('inv_movimientos.inv_bodega_id', $inv_bodega_id)
                             ->where('inv_movimientos.core_empresa_id', $core_empresa_id)
                             ->duranteTurnoInventarioFisicoIncluyendoDocumentos($fecha, $hora_inicio, $hora_finalizacion, $ajuste_documento_ids)
-                            ->where('inv_motivos.movimiento', 'salida')
+                            ->whereRaw("COALESCE(inv_motivos.movimiento, CASE WHEN inv_movimientos.cantidad >= 0 THEN 'entrada' ELSE 'salida' END) = ?", ['salida'])
                             ->whereIn('inv_movimientos.inv_producto_id', $item_ids)
                             ->select(
-                                'inv_productos.id AS item_id',
-                                'inv_motivos.id AS motivo_id',
-                                'inv_motivos.descripcion AS motivo_descripcion',
+                                'inv_movimientos.inv_producto_id AS item_id',
+                                'inv_movimientos.inv_motivo_id AS motivo_id',
+                                DB::raw("COALESCE(inv_motivos.descripcion, 'Motivo no disponible') AS motivo_descripcion"),
                                 DB::raw('sum(inv_movimientos.cantidad) as cantidad_total_movimiento')
                             )
-                            ->groupBy('inv_productos.id', 'inv_motivos.id', 'inv_motivos.descripcion')
-                            ->orderBy('inv_motivos.id')
+                            ->groupBy('inv_movimientos.inv_producto_id', 'inv_movimientos.inv_motivo_id', 'inv_motivos.descripcion')
+                            ->orderBy('inv_movimientos.inv_motivo_id')
                             ->get();
 
         $motivos_entradas = [];
@@ -664,7 +668,10 @@ class InvFisicoController extends TransaccionController
             $item = $items[$item_id] ?? null;
             if ( $item == null )
             {
-                continue;
+                $item = new InvProducto();
+                $item->id = $item_id;
+                $item->descripcion = 'Producto no disponible';
+                $item->unidad_medida1 = '';
             }
 
             $saldo_ini = (float)($saldos_items[$item_id] ?? 0);
