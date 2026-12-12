@@ -488,7 +488,16 @@ class InvFisicoController extends TransaccionController
         $pdf = App::make('dompdf.wrapper');
         $pdf->loadHTML( $documento_vista )->setPaper( $tam_hoja, $orientacion );
 
-        return $pdf->stream( $doc_encabezado->documento_transaccion_descripcion.' - '.$doc_encabezado->documento_transaccion_prefijo_consecutivo.'.pdf');
+        $filename = $doc_encabezado->documento_transaccion_descripcion . ' - '
+            . $doc_encabezado->documento_transaccion_prefijo_consecutivo . '.pdf';
+        $filename = str_replace(["\r", "\n", '/', '\\'], '-', $filename);
+        $fallback = str_replace('%', '-', \Illuminate\Support\Str::ascii($filename));
+        $response = $pdf->stream($fallback);
+        // El wrapper antiguo envía UTF-8 sin filename*, interpretado como Latin-1.
+        $response->headers->set('Content-Disposition', $response->headers->makeDisposition(
+            'inline', $filename, $fallback
+        ));
+        return $response;
     }
 
     private function preparar_datos_balance_inventario_fisico( $id, array $ajuste_documento_ids = [] )

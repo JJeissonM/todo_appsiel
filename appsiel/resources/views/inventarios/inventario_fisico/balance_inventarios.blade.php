@@ -59,13 +59,13 @@ h4 { margin:14px 0 7px; font-size:10pt; }
 @endphp
 @foreach($presentation['blocks'] as $blockIndex => $columns)
 <div class="{{ $blockIndex > 0 ? 'block' : '' }}">
-<h3>Balance de inventarios — {{ $doc_encabezado->documento_transaccion_prefijo_consecutivo }}</h3>
+<h3>Balance de inventarios</h3>
 @php
     $entries = count(array_filter($columns, function ($column) { return $column->tipo === 'entradas'; }));
     $exits = count($columns) - $entries;
     $numberWidth = 60 / (count($columns) + 4);
 @endphp
-<p class="muted">Período: {{ $datos_balance['fecha_desde'] }} a {{ $datos_balance['fecha_hasta'] }}{{ empty($datos_balance['turno']) ? ' · Día completo (sin turno asociado)' : ' · Turno operativo' }}</p>
+<p class="muted"> {{ empty($datos_balance['turno']) ? '' : 'Período:' . $datos_balance['fecha_desde'] . '   a ' . $datos_balance['fecha_hasta'] . ' · Turno operativo' }}</p>
 @if(count($presentation['blocks']) > 1)
 <p class="muted">Bloque {{ $blockIndex + 1 }} de {{ count($presentation['blocks']) }}. Los saldos incluyen todos los motivos, también los de otros bloques.</p>
 @endif
@@ -81,7 +81,7 @@ h4 { margin:14px 0 7px; font-size:10pt; }
 @if($entries)<th colspan="{{ $entries }}" class="entradas">ENTRADAS (+)</th>@endif
 @if($exits)<th colspan="{{ $exits }}" class="salidas">SALIDAS (−)</th>@endif
 <th colspan="3" class="balance">BALANCE</th></tr>
-<tr><th>Cód.</th><th style="text-align:left">Producto</th><th class="num">Ini.</th>
+<tr><th>Cód.</th><th style="text-align:left">Prod.</th><th class="num">Ini.</th>
 @foreach($columns as $column)<th class="num">{{ $column->sigla }}</th>@endforeach
 <th class="num">Final</th><th class="num">I.F.</th><th class="num">Dif.</th></tr>
 </thead>
@@ -107,13 +107,14 @@ h4 { margin:14px 0 7px; font-size:10pt; }
 @endforeach
 <p class="muted">{{ count($datos_balance['items']) }} productos · {{ count($presentation['columns']) }} motivos con cantidades. Los motivos sin cantidades se omiten.</p>
 <p>Final = Inicial + Entradas + Salidas (con su signo). Diferencia = I.F. − Final. Las cantidades conservan su signo registrado. No se suman productos con unidades diferentes.</p>
+<p style="border: 1px solid #ccc; padding: 10px;"><b>Detalle:</b> {{ strip_tags($doc_encabezado->descripcion) }}</p>
 <h4>Tabla de convenciones</h4>
 <table class="conventions">
-<thead><tr><th style="width:14%">Tipo</th><th style="width:14%">Sigla</th><th style="width:8%">ID</th><th>Descripción del motivo</th></tr></thead>
+<thead><tr><th style="width:14%">Tipo</th><th style="width:14%">Sigla</th><th>Descripción del motivo</th></tr></thead>
 <tbody>
 @foreach($presentation['columns'] as $column)
-<tr><td class="{{ $column->tipo }}">{{ $column->tipo === 'entradas' ? 'Entrada' : 'Salida' }}</td><td>{{ $column->sigla }}</td><td>{{ $column->id }}</td><td>{{ $column->descripcion }}</td></tr>
+<tr><td class="{{ $column->tipo }}">{{ $column->tipo === 'entradas' ? 'Entrada' : 'Salida' }}</td>
+    <td align="center">{{ $column->sigla }}</td><td>{{ $column->descripcion }}</td></tr>
 @endforeach
 </tbody></table>
 <p class="muted">Ini.: saldo inicial · Final: saldo del sistema · I.F.: conteo físico · Dif.: diferencia. Siglas calculadas con las iniciales; los sufijos numéricos distinguen coincidencias.</p>
-<p><b>Detalle:</b> {{ strip_tags($doc_encabezado->descripcion) }}</p>

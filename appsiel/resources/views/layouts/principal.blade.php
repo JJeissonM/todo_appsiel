@@ -539,6 +539,12 @@
 						this.element.hide();
 						this._createAutocomplete();
 						this._createShowAllButton();
+						this._on(this.element, {
+							change: function() {
+								var selected = this.element.children(':selected');
+								this.input.val(selected.val() ? selected.text() : '');
+							}
+						});
 					},
 					
 					_createAutocomplete: function() {

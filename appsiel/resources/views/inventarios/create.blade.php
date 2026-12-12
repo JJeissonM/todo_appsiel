@@ -95,7 +95,10 @@
 
 		if( direccion.search("edit") >= 0 )
 		{
-			$('#core_tercero_id').val( $('#descripcion_tercero').val() );
+			// El autocomplete de texto usa la descripción; un select conserva el ID.
+			if ($('#core_tercero_id').is('input[type="text"]')) {
+				$('#core_tercero_id').val( $('#descripcion_tercero').val() );
+			}
 			$('#core_tercero_id').attr( 'title', $('#descripcion_tercero').val() );
 		}
 
