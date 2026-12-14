@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Input;
 
 $variables_url = '?id=' . Input::get('id') . '&id_modelo=' . Input::get('id_modelo') . '&id_transaccion=' . Input::get('id_transaccion');
+$puede_anular_factura = \App\Compras\ComprasDocEncabezado::usuarioPuedeAnular();
 
 // Un documento soporte aceptado por la DIAN solo se corrige o anula con una nota de ajuste.
 $ds_enviado = $doc_encabezado->core_tipo_transaccion_id == 48 && $doc_encabezado->enviado_electronicamente();
@@ -20,7 +21,7 @@ if ($ds_enviado) {
 		@if($ds_enviado)
 			<a class="btn-gmail" href="{{ url($url_nota_ajuste . '&concepto=2') }}" title="Anular con nota de ajuste"><i class="fa fa-close"></i></a>
 			<a class="btn-gmail" href="{{ url($url_nota_ajuste) }}" title="Nota de ajuste"><i class="fa fa-file-text"></i></a>
-		@else
+		@elseif($puede_anular_factura)
         <button class="btn-gmail" id="btn_anular" title="Anular"><i class="fa fa-close"></i></button>
 		@endif
 		@if($mostrar_boton_confirmar)
@@ -90,6 +91,7 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 @endsection
 
 @section('div_advertencia_anulacion')
+@if($puede_anular_factura && !$ds_enviado && $doc_encabezado->estado != 'Anulado')
 {{ Form::open(['url'=>'compras_anular_factura', 'id'=>'form_anular']) }}
 <div class="alert alert-warning" style="display: none;">
 	<a href="#" id="close" class="close">&times;</a>
@@ -97,11 +99,11 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 	<br>
 	Al anular el documento se eliminan los registros de la Entrada de Almacén, Cuentas por Pagar y el movimiento contable relacionado.
 	<br>
-	¿Desea eliminar también la(s) entrada(s) de almacén?
-	<label class="radio-inline"> <input type="radio" name="anular_entrada_almacen" value="1" id="opcion1">Si</label>
+	¿Desea eliminar también la(s) entrada(s) de almacén? &nbsp;&nbsp;
+	<label class="radio-inline"> <input type="radio" name="anular_entrada_almacen" value="1" id="opcion1" checked>Si</label>
 	<label class="radio-inline"> <input type="radio" name="anular_entrada_almacen" value="0" id="opcion2">No</label>
 	<br>
-	Si realmente quiere anular el documento, haga click en el siguiente enlace: <small> <a href="#" id="enlace_anular" data-url="{{ url('compras_anular_factura/'.$id.$variables_url ) }}"> Anular </a> </small>
+	Si realmente quiere anular el documento, haga click en el siguiente enlace: <small> <a class="btn btn-danger btn-xs" href="#" id="enlace_anular" data-url="{{ url('compras_anular_factura/'.$id.$variables_url ) }}"> <i class="fa fa-times"></i> Anular </a> </small>
 </div>
 
 {{ Form::hidden('url_id', Input::get('id')) }}
@@ -111,6 +113,7 @@ Formato: {{ Form::select('formato_impresion_id',['pos'=>'POS','estandar'=>'Está
 {{ Form::hidden( 'factura_id', $id ) }}
 
 	{{ Form::close() }}
+@endif
 
 	@if($mostrar_boton_confirmar)
 		{{ Form::open(['url' => 'compras_confirmar_factura', 'id' => 'form_confirmar_documento']) }}

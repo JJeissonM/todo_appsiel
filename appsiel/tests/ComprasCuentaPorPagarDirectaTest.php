@@ -103,12 +103,21 @@ class ComprasCuentaPorPagarDirectaTest extends TestCase
         $this->assertEquals($cuenta->id, $request->cta_x_pagar_id);
     }
 
+    protected function permitirAnularFactura()
+    {
+        require_once base_path('database/migrations/2026_12_14_000001_register_compras_invoice_void_permission.php');
+        (new RegisterComprasInvoiceVoidPermission())->up();
+        Auth::user()->givePermissionTo(Spatie\Permission\Models\Permission::where('name',ComprasDocEncabezado::PERMISO_ANULAR_FACTURAS)->firstOrFail());
+        Auth::user()->load(['roles','permissions']);
+    }
+
     public function test_anulacion_elimina_la_cuenta_directa_y_cxp_conservando_trazabilidad()
     {
         list($doc,$cuenta) = $this->preparar();
         $this->contabilizar($doc);
         // La anulación no debe depender de que la cuenta continúe activa.
         $cuenta->update(['estado'=>'Inactivo']);
+        $this->permitirAnularFactura();
         CompraController::anular_factura(new Request(['factura_id'=>$doc->id]));
         $this->assertEquals('Anulado', $doc->fresh()->estado);
         $this->assertEquals($cuenta->id, $doc->fresh()->cta_x_pagar_id);
@@ -124,6 +133,7 @@ class ComprasCuentaPorPagarDirectaTest extends TestCase
             'core_empresa_id'=>$doc->core_empresa_id, 'doc_cxp_transacc_id'=>$doc->core_tipo_transaccion_id,
             'doc_cxp_tipo_doc_id'=>$doc->core_tipo_doc_app_id, 'doc_cxp_consecutivo'=>$doc->consecutivo, 'abono'=>100,
         ]);
+        $this->permitirAnularFactura();
         CompraController::anular_factura(new Request(['factura_id'=>$doc->id]));
         $this->assertEquals('Activo', $doc->fresh()->estado);
         $this->assertEquals($cuenta->id, $this->movimientos($doc)->firstOrFail()->contab_cuenta_id);

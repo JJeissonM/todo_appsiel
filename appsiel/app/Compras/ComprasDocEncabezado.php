@@ -13,10 +13,20 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Traits\HasTurnoOperativo;
+use Spatie\Permission\Models\Permission;
 
 class ComprasDocEncabezado extends Model
 {
     use HasTurnoOperativo;
+
+    const PERMISO_ANULAR_FACTURAS = 'compras_anular_facturas';
+
+    public static function usuarioPuedeAnular($user = null)
+    {
+        $user = $user ?: Auth::user();
+        $permiso = Permission::where('name',self::PERMISO_ANULAR_FACTURAS)->first();
+        return $user && $permiso && $user->hasPermissionTo($permiso);
+    }
 
     //protected $table = 'compras_doc_encabezados';
     protected $fillable = [

@@ -1100,6 +1100,9 @@ class CompraController extends TransaccionController
     */
     public static function anular_factura(Request $request)
     {
+        if (!ComprasDocEncabezado::usuarioPuedeAnular()) {
+            abort(403, 'No tiene permiso para anular facturas de compras.');
+        }
         return DB::transaction(function () use ($request) {
             $factura = ComprasDocEncabezado::where('core_empresa_id', Auth::user()->empresa_id)
                 ->where('id', $request->factura_id)->lockForUpdate()->firstOrFail();

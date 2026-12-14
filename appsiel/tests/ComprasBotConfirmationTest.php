@@ -274,6 +274,111 @@ class ComprasBotConfirmationTest extends TestCase
         $this->assertEquals(InvDocRegistro::where('inv_doc_encabezado_id',$normal->entrada_almacen_id)->sum('costo_total'),InvDocRegistro::where('inv_doc_encabezado_id',$doc->entrada_almacen_id)->sum('costo_total'));
     }
 
+    protected function registrarPermisoAnulacion()
+    {
+        require_once base_path('database/migrations/2026_12_14_000001_register_compras_invoice_void_permission.php');
+        $migracion = new RegisterComprasInvoiceVoidPermission(); $migracion->up();
+        return $migracion;
+    }
+
+    protected function showCompra($doc)
+    {
+        $response = $this->call('GET','/compras/'.$doc->id.'?id=9&id_modelo=159&id_transaccion=25');
+        $this->assertEquals(200,$response->getStatusCode());
+        return $response->getContent();
+    }
+
+    public function test_permiso_anular_oculta_boton_y_formulario_y_rechaza_post_sin_cambios()
+    {
+        $doc = $this->facturaEditable();
+        $this->assertFalse(ComprasDocEncabezado::usuarioPuedeAnular());
+        $html = $this->showCompra($doc);
+        $this->assertNotContains('id="btn_anular"',$html);
+        $this->assertNotContains('id="form_anular"',$html);
+        $antes = $this->snapshotEdicion($doc);
+        $response = $this->call('POST','/compras_anular_factura',['factura_id'=>$doc->id,'anular_entrada_almacen'=>1]);
+        $this->assertEquals(403,$response->getStatusCode());
+        $this->assertSame($antes,$this->snapshotEdicion($doc));
+    }
+
+    public function asignacionesPermisoAnular()
+    {
+        return [[false],[true]];
+    }
+
+    /** @dataProvider asignacionesPermisoAnular */
+    public function test_permiso_anular_asignado_habilita_boton_y_accion($porRol)
+    {
+        $doc = $this->facturaEditable();
+        $this->registrarPermisoAnulacion();
+        $permiso = Spatie\Permission\Models\Permission::where('name',ComprasDocEncabezado::PERMISO_ANULAR_FACTURAS)->firstOrFail();
+        if ($porRol) {
+            $rol = Spatie\Permission\Models\Role::firstOrFail()->replicate();
+            $rol->name = 'Anulación de compras prueba'; $rol->save(); $rol->givePermissionTo($permiso);
+            Auth::user()->assignRole($rol);
+        } else Auth::user()->givePermissionTo($permiso);
+        Auth::user()->load(['roles','permissions']);
+        $this->assertTrue(ComprasDocEncabezado::usuarioPuedeAnular());
+        $html = $this->showCompra($doc);
+        $this->assertContains('id="btn_anular"',$html);
+        $this->assertContains('id="form_anular"',$html);
+        $entradaId = $doc->entrada_almacen_id;
+        $response = app(App\Http\Controllers\Compras\CompraController::class)->anular_factura(new Illuminate\Http\Request([
+            'factura_id'=>$doc->id,'anular_entrada_almacen'=>0,
+        ]));
+        $this->assertEquals(302,$response->getStatusCode());
+        $this->assertEquals('Anulado',$doc->fresh()->estado);
+        $this->assertEquals('Pendiente',InvDocEncabezado::find($entradaId)->estado);
+        $this->assertEquals(0,ComprasMovimiento::where($this->key($doc))->count());
+        $this->assertEquals(0,ContabMovimiento::where($this->key($doc))->count());
+        $this->assertEquals(0,App\CxP\CxpMovimiento::where($this->key($doc))->count());
+        $this->assertNotContains('id="btn_anular"',$this->showCompra($doc));
+    }
+
+    public function test_migracion_permiso_anular_sincroniza_perfiles_administrativos_sin_duplicar_ni_quitar_permisos()
+    {
+        $roles = [];
+        foreach (['SuperAdmin','Administrador','Perfil sin anulación de prueba'] as $name) {
+            $rol = Spatie\Permission\Models\Role::where('name',$name)->first();
+            if (!$rol) {
+                $rol = Spatie\Permission\Models\Role::firstOrFail()->replicate();
+                $rol->name = $name; $rol->save();
+            }
+            $roles[$name] = $rol;
+        }
+        $otroPermiso = Spatie\Permission\Models\Permission::where('name',App\Compras\Services\EdicionLineaCompraService::PERMISO_EDITAR_CREDITO)->firstOrFail();
+        foreach ($roles as $rol) {
+            if (!DB::table('role_has_permissions')->where('role_id',$rol->id)->where('permission_id',$otroPermiso->id)->exists()) {
+                $rol->givePermissionTo($otroPermiso);
+            }
+        }
+        $usuarios = DB::table('user_has_permissions')->count();
+        $migracion = $this->registrarPermisoAnulacion();
+        $permiso = Spatie\Permission\Models\Permission::where('name',ComprasDocEncabezado::PERMISO_ANULAR_FACTURAS)->firstOrFail();
+        $this->assertEquals(9,$permiso->core_app_id); $this->assertEquals(159,$permiso->modelo_id);
+        foreach ($roles as $name=>$rol) {
+            $esperado = $name !== 'Perfil sin anulación de prueba';
+            $this->assertEquals($esperado,DB::table('role_has_permissions')->where('role_id',$rol->id)->where('permission_id',$permiso->id)->exists());
+            $this->assertTrue(DB::table('role_has_permissions')->where('role_id',$rol->id)->where('permission_id',$otroPermiso->id)->exists());
+            $usuario = Auth::user()->replicate();
+            $usuario->email = 'anulacion-rol-'.$rol->id.'@appsiel.test'; $usuario->save(); $usuario->assignRole($rol);
+            $this->assertEquals($esperado,ComprasDocEncabezado::usuarioPuedeAnular($usuario->fresh()));
+        }
+        // Una segunda ejecución completa asignaciones faltantes sin duplicar las existentes.
+        DB::table('role_has_permissions')->where('role_id',$roles['Administrador']->id)->where('permission_id',$permiso->id)->delete();
+        $migracion->up(); $migracion->up();
+        $this->assertEquals(1,DB::table('permissions')->where('name',$permiso->name)->count());
+        $this->assertEquals($permiso->id,DB::table('permissions')->where('name',$permiso->name)->value('id'));
+        $this->assertEquals(2,DB::table('role_has_permissions')->where('permission_id',$permiso->id)->count());
+        $this->assertEquals($usuarios,DB::table('user_has_permissions')->count());
+        Auth::user()->givePermissionTo($permiso);
+        $migracion->down();
+        $this->assertEquals(0,DB::table('permissions')->where('name',$permiso->name)->count());
+        $this->assertEquals(0,DB::table('user_has_permissions')->where('permission_id',$permiso->id)->count());
+        $this->assertEquals(0,DB::table('role_has_permissions')->where('permission_id',$permiso->id)->count());
+        $this->assertTrue(DB::table('role_has_permissions')->where('role_id',$roles['Administrador']->id)->where('permission_id',$otroPermiso->id)->exists());
+    }
+
     protected function registrarPermisosEdicion()
     {
         require_once base_path('database/migrations/2026_12_10_000001_register_compras_line_edit_block_permissions.php');

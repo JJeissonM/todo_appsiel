@@ -164,12 +164,21 @@ class ComprasReteicaTest extends TestCase
         }
     }
 
+    protected function permitirAnularFactura()
+    {
+        require_once base_path('database/migrations/2026_12_14_000001_register_compras_invoice_void_permission.php');
+        (new RegisterComprasInvoiceVoidPermission())->up();
+        Auth::user()->givePermissionTo(Spatie\Permission\Models\Permission::where('name',ComprasDocEncabezado::PERMISO_ANULAR_FACTURAS)->firstOrFail());
+        Auth::user()->load(['roles','permissions']);
+    }
+
     public function test_anulacion_inactiva_retencion_y_liquidacion_y_elimina_obligacion()
     {
         list($doc) = $this->preparar();
         $service = new ReteicaService();
         $service->liquidar_documento($doc);
         $service->contabilizar($doc);
+        $this->permitirAnularFactura();
         CompraController::anular_factura(new Request(['factura_id'=>$doc->id]));
         $this->assertEquals('Anulado', $doc->fresh()->estado);
         $this->assertEquals(0, (new ContabilidadService())->get_valor_retenciones($doc));
@@ -226,6 +235,7 @@ class ComprasReteicaTest extends TestCase
             'core_empresa_id'=>$doc->core_empresa_id, 'doc_cxp_transacc_id'=>$doc->core_tipo_transaccion_id,
             'doc_cxp_tipo_doc_id'=>$doc->core_tipo_doc_app_id, 'doc_cxp_consecutivo'=>$doc->consecutivo, 'abono'=>1
         ]);
+        $this->permitirAnularFactura();
         CompraController::anular_factura(new Request(['factura_id'=>$doc->id]));
         $this->assertEquals('Activo', $doc->fresh()->estado);
         $this->assertEquals(18630, (new ContabilidadService())->get_valor_retenciones($doc));
