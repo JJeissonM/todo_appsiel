@@ -46,7 +46,7 @@ class AsientosRetenciones
             if (abs($valor) < 0.005) { continue; }
             $claveDocumento = json_encode([$m->core_tipo_transaccion_id, $m->core_tipo_doc_app_id, $m->consecutivo]);
             // Nómina contiene varios beneficiarios en el mismo documento.
-            $claveDoc = $claveDocumento.'|'.$m->core_tercero_id;
+            $claveDoc = $claveDocumento.'|'.$m->core_tercero_id.'|'.(isset($m->id_registro_doc_tipo_transaccion) ? $m->id_registro_doc_tipo_transaccion : 0);
             if (!array_key_exists($claveDoc, $origenes)) {
                 $datos = (array)$m;
                 // El tercero del asiento puede ser la DIAN. Se obtiene el beneficiario del encabezado.

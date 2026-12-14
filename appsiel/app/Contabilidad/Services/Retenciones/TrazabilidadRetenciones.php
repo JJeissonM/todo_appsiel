@@ -53,6 +53,14 @@ class TrazabilidadRetenciones
         if (count($candidatos) !== 1) { return []; }
         list($tabla, $documento) = $candidatos[0];
         $terceroId = isset($documento->core_tercero_id) ? $documento->core_tercero_id : (isset($registro['core_tercero_id']) ? $registro['core_tercero_id'] : null);
+        if ($tabla === 'nom_doc_encabezados' && !empty($registro['id_registro_doc_tipo_transaccion'])) {
+            // El pasivo está a nombre de DIAN; el retenido sigue siendo el empleado de la línea.
+            $linea = DB::table('nom_doc_registros')->where('id', $registro['id_registro_doc_tipo_transaccion'])
+                ->where('nom_doc_encabezado_id', $documento->id)
+                ->where('core_empresa_id', $documento->core_empresa_id)->first();
+            if (!$linea) { return []; }
+            $terceroId = $linea->core_tercero_id;
+        }
         $clavePersona = $documento->core_empresa_id.'|'.$terceroId;
         if (!array_key_exists($clavePersona, $this->personas)) {
             $this->personas[$clavePersona] = DB::table('core_terceros')->where('id', $terceroId)

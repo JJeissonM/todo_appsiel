@@ -27,6 +27,8 @@ class ContabilizacionDocumentoNomina
 	public $ids_contratos = [];
 	protected $tercero_operador_pila;
 	protected $operador_pila_configurado = false;
+	protected $tercero_dian;
+	protected $tercero_dian_resuelto = false;
 
 	public function __construct( $nom_doc_encabezado_id )
 	{
@@ -45,6 +47,7 @@ class ContabilizacionDocumentoNomina
 		$registros_liquidacion = $this->encabezado_doc->registros_liquidacion()
 			->with([
 				'concepto',
+				'concepto.cpto_dian',
 				'tercero',
 				'contrato.tercero',
 				'contrato.entidad_salud.tercero',
@@ -92,6 +95,17 @@ class ContabilizacionDocumentoNomina
 				$equ_contab = (object)[ 'id' => 0, 'cuenta_contable' => null, 'tipo_causacion' => null, 'tercero_movimiento' => null, 'tercero' => null, 'tipo_movimiento' => null, 'concepto' => null ];
 			}
 
+			$es_retencion_laboral = $this->es_retencion_laboral($concepto)
+				&& ((float)$linea_registro_nomina->valor_deduccion !== 0.0 || (float)$linea_registro_nomina->valor_devengo !== 0.0);
+			if ($es_retencion_laboral && $equ_contab->id > 0) {
+				// Aplicar la regla al documento sin alterar la equivalencia guardada.
+				$equ_contab = clone $equ_contab;
+				$equ_contab->tipo_causacion = 'crear_cxp';
+				if ($equ_contab->tipo_movimiento !== 'credito') {
+					$errores_integridad[] = 'La retención laboral debe tener una equivalencia de crédito.';
+				}
+			}
+
 			if ( is_null( $equ_contab->cuenta_contable ) )
 			{
 				$cuenta_contable = null;
@@ -104,7 +118,7 @@ class ContabilizacionDocumentoNomina
 
 			$tercero_mov = is_null($contrato)
 				? $this->tercero_inconsistente($linea_registro_nomina)
-				: $this->get_tercero_movimiento( $equ_contab, $contrato );
+				: ($es_retencion_laboral ? $this->get_tercero_dian() : $this->get_tercero_movimiento( $equ_contab, $contrato ));
 			$tercero_mov = $this->get_tercero_movimiento_cxp_aportes($equ_contab, $linea_registro_nomina, $tercero_mov);
 			if (is_null($tercero_mov) || (int)$tercero_mov->id === 0) {
 				$detalle_tercero = is_null($tercero_mov) || empty($tercero_mov->descripcion)
@@ -118,6 +132,9 @@ class ContabilizacionDocumentoNomina
 									'error' => 0,
 									'equivalencia_contable' => $equ_contab,
 									'concepto' => $concepto,
+									'id_registro_doc_tipo_transaccion' => $es_retencion_laboral ? $linea_registro_nomina->id : 0,
+									'detalle_movimiento' => $es_retencion_laboral
+										? 'Retención laboral. Empleado tercero #' . $linea_registro_nomina->core_tercero_id . '; registro de nómina #' . $linea_registro_nomina->id . '.' : '',
 									'error_integridad' => implode('<br>', $errores_integridad),
 									'core_tipo_transaccion_id' => $this->encabezado_doc->core_tipo_transaccion_id,
 									'core_tipo_doc_app_id' => $this->encabezado_doc->core_tipo_doc_app_id,
@@ -401,6 +418,26 @@ class ContabilizacionDocumentoNomina
 		return $tercero;
 	}
 
+	protected function es_retencion_laboral($concepto)
+	{
+		return !is_null($concepto) && $concepto->naturaleza === 'deduccion'
+			&& !is_null($concepto->cpto_dian) && $concepto->cpto_dian->codigo === 'RETENCION_FUENTE';
+	}
+
+	protected function get_tercero_dian()
+	{
+		if (!$this->tercero_dian_resuelto) {
+			$this->tercero_dian_resuelto = true;
+			$this->tercero_dian = Tercero::where('id', (int)config('contabilidad.tercero_dian_id'))
+				->where('core_empresa_id', $this->encabezado_doc->core_empresa_id)
+				->where('estado', 'Activo')->first();
+		}
+
+		return $this->tercero_dian ?: $this->tercero_no_definido(
+			'Configure un tercero DIAN activo de esta empresa en Contabilidad para contabilizar las retenciones laborales.'
+		);
+	}
+
 	protected function get_tercero_entidad_contrato(NomContrato $contrato, $tipo_entidad)
 	{
 		$es_salud = $tipo_entidad === 'salud';
@@ -677,7 +714,10 @@ class ContabilizacionDocumentoNomina
         	$datos['fecha_vencimiento'] = $movimiento->fecha;
 
         	$datos['contab_cuenta_id'] = $movimiento->cuenta_contable->id;
-        	$datos['detalle_operacion'] = 'Causación documento de nómina.';
+				$datos['id_registro_doc_tipo_transaccion'] = isset($movimiento->id_registro_doc_tipo_transaccion)
+					? $movimiento->id_registro_doc_tipo_transaccion : 0;
+				$datos['detalle_operacion'] = !empty($movimiento->detalle_movimiento)
+					? $movimiento->detalle_movimiento : 'Causación documento de nómina.';
         	$datos['tipo_transaccion'] = $movimiento->tipo_transaccion;
 
         	$datos['valor_debito'] = $movimiento->valor_debito;
@@ -699,6 +739,7 @@ class ContabilizacionDocumentoNomina
                 $datos['valor_pagado'] = 0;
                 $datos['saldo_pendiente'] = $movimiento->valor_credito;
                 $datos['estado'] = 'Pendiente';
+				$datos['detalle'] = $datos['detalle_operacion'];
                 CxpMovimiento::create( $datos );
             }
 

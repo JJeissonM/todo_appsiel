@@ -53,6 +53,7 @@ class TestCase extends Illuminate\Foundation\Testing\TestCase
             'Filesystem', 'View', 'Translation', 'Validation'] as $provider) {
             $app->register('Illuminate\\'.$provider.'\\'.$provider.'ServiceProvider');
         }
+        $app->register('Illuminate\Hashing\HashServiceProvider');
         $app->singleton('Illuminate\Contracts\Http\Kernel', IsolatedFlowKernel::class);
         $app->singleton('Illuminate\Contracts\Debug\ExceptionHandler', IsolatedFlowExceptionHandler::class);
         // Only the HTTP route exercised by the accounting regression fixture.

@@ -126,3 +126,58 @@ contabilizaciones que difieran de los auxiliares de retención. Por ello, la sum
 neta de todos los movimientos del grupo 2365 no sustituye al valor de las
 retenciones practicadas del período. Deben conciliarse las diferencias de origen;
 no se suman nuevamente asientos de documentos ya soportados por el auxiliar.
+
+## Retenciones laborales contabilizadas a DIAN
+
+La contabilización de documentos de nómina reconoce las deducciones con código
+DIAN `RETENCION_FUENTE`, tanto automáticas como manuales. Para importes distintos
+de cero, conserva la cuenta contable de la equivalencia y genera el crédito y su
+CxP pendiente al tercero configurado en `contabilidad.tercero_dian_id`, aunque la
+equivalencia anterior estuviera configurada como causación al empleado. La regla
+se aplica al documento sin reescribir las equivalencias persistidas.
+
+El tercero debe existir, estar activo y pertenecer a la empresa del documento.
+Si falta o la equivalencia no es de crédito, la previsualización muestra el error
+y se impide contabilizar. Los reintegros de retención registrados como devengos y
+las otras deducciones conservan su equivalencia; las líneas de importe cero no
+requieren DIAN ni generan obligaciones. No se altera el cálculo del neto salarial.
+
+Cada crédito de retención nuevo guarda el ID de `nom_doc_registros` en
+`id_registro_doc_tipo_transaccion`. El detalle del asiento y de la CxP identifica
+al empleado y la línea de origen. El reporte fiscal recupera al empleado desde
+esa línea, validando documento y empresa, en lugar de atribuir la retención al
+acreedor DIAN. El caché de trazabilidad diferencia las líneas de un mismo
+comprobante colectivo. Los asientos históricos sin esa referencia conservan su
+resolución anterior. No requiere migración ni modifica documentos ya contabilizados.
+
+Validación local: **20 pruebas focalizadas, 176 aserciones**, con SQLite en memoria:
+
+```bash
+php vendor/phpunit/phpunit/phpunit --no-configuration \
+  --bootstrap tests/integration/isolated_flow_bootstrap.php \
+  tests/Nomina/ContabilizacionRetencionesLaboralesTest.php
+php vendor/phpunit/phpunit/phpunit --no-configuration \
+  --bootstrap tests/integration/isolated_flow_bootstrap.php \
+  --filter 'test_(?!reporte_estandar|pdf_estandar|no_permite)' \
+  tests/Contabilidad/RetencionesReportTest.php
+```
+
+La suite nueva verifica contabilización y CxP balanceadas para cinco empleados,
+conceptos manuales/automáticos y dos grupos, previsualización, tercero DIAN
+inválido/inactivo/ajeno, reintegros, ausencia de retención, equivalencia de débito,
+trazabilidad ajena, bloqueo de doble contabilización y rollback/reintento ante un
+fallo de CxP. Las trece regresiones del reporte incluyen históricos, separación
+de empresas, anulaciones, clasificación, pagos y conservación de importes.
+
+En esta sesión se usó PHP 8.3 portátil, con compatibilidad temporal de `each()` y
+Carbon fuera del repositorio, sin cambiar `vendor/`. El intento de ejecutar el
+archivo completo de reportes encontró incompatibilidades del entorno de pruebas
+antiguo: la prueba de exportación no puede escribir las vistas compiladas en
+`storage/framework/views` por permisos locales; Mockery falla al generar el
+doble de la prueba PDF bajo PHP 8.3. Las pruebas de exportación,
+PDF y permiso quedaron fuera de las veinte pruebas focalizadas indicadas; no se
+afirma que la suite completa pase. El bootstrap aislado registra ahora el
+proveedor de hashing que requiere la autenticación simulada.
+
+Esta implementación quedó en el repositorio local; no se desplegó ni se
+modificaron datos de producción durante el desarrollo de este cambio.
