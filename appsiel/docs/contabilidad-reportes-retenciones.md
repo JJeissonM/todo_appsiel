@@ -47,7 +47,7 @@ retenciones sufridas nunca se imputan como obligaciones practicadas del 350.
 
 ## Fuentes, trazabilidad y datos históricos
 
-El origen principal es `contab_registros_retenciones`. La migración agrega empresa,
+El origen exclusivo es `contab_registros_retenciones`. La migración agrega empresa,
 fecha, tercero, naturaleza del tercero y referencia de documento, sin cambiar
 bases ni valores retenidos. Los registros nuevos reciben esos datos al crearse.
 La naturaleza histórica recuperada corresponde al catálogo existente al recuperar
@@ -67,15 +67,14 @@ atribuyen a una compañía arbitraria. Se pueden conciliar documentando los camp
 de trazabilidad y ejecutar nuevamente el comando; no hay una atribución masiva
 automática por fecha de creación ni fecha del certificado.
 
-Para incluir contabilizaciones manuales y de nómina, el informe también consulta
-las cuentas de compras/ventas/devoluciones asociadas al catálogo de retenciones.
-Excluye el asiento si el mismo documento, naturaleza y cuenta ya está soportado
-por el auxiliar. Los asientos sin auxiliar mantienen el importe retenido y marcan
-la base como desconocida, sin derivarla de una tarifa supuesta. Si varias
-retenciones comparten una cuenta, sólo reutiliza la clasificación cuando todas
-coinciden; en otro caso exige revisión. Las cuentas de retenciones deben estar
-asociadas al catálogo para reconocer estos movimientos. Se excluyen los documentos
-anulados aunque su registro auxiliar siga activo.
+El informe incluye únicamente los registros activos de
+`contab_registros_retenciones` que cumplan los filtros de empresa, fechas,
+naturaleza y demás criterios. Los asientos contables manuales, de compras o de
+nómina y las CxP no agregan filas, bases ni importes al informe por sí solos.
+La clasificación por cuentas se utiliza para clasificar el registro auxiliar,
+no para incorporar movimientos de `contab_movimientos`. Se excluyen los documentos
+anulados aunque su registro auxiliar siga activo. Un registro de retención
+inactivo, anulado o eliminado no se recupera desde el asiento contable.
 
 ## Instalación y comprobación
 
@@ -92,7 +91,7 @@ aplicaron las otras migraciones pendientes de Compras y Ventas.
 Pruebas principales: `tests/Contabilidad/RetencionesReportTest.php` y
 `tests/Contabilidad/RegistroReporteRetencionesTest.php`. Cubren separación de
 empresas, reconstrucción ambigua, períodos, anulaciones, filtros, naturaleza,
-casillas, redondeo, devoluciones, asientos sin base, configuración anual, permisos,
+casillas, redondeo, devoluciones, exclusión de asientos sin registro, configuración anual, permisos,
 registro idempotente, Excel y aislamiento del PDF. También se verificó la generación
 real de PDF en el entorno local y la suite transaccional de ReteICA de Compras.
 
@@ -105,27 +104,14 @@ servicios, arrendamientos, etc.) sirven como clasificación de apoyo y se señal
 para validación. Una configuración anual explícita siempre prevalece; un conflicto
 entre categoría y cuenta permanece sin clasificar. No se deducen bases de tarifas.
 
-El reconocimiento de movimientos incluye las cuentas 2365/2367/2368 aunque no
-estén asociadas a una retención del catálogo, por ejemplo la 236505 de nómina.
-El beneficiario se conserva por asiento cuando el documento de nómina es colectivo.
-Los débitos de pago de la obligación a la DIAN se excluyen de las retenciones
-practicadas. Sólo una clasificación explícita de devolución permite usar el débito
-como ajuste de la retención. Las cuentas de proveedores asociadas por error al
-catálogo no se consideran cuentas tributarias para agregar asientos sin auxiliar;
-el registro explícito de retención conserva sus valores originales.
+Los movimientos en cuentas 2365/2367/2368 no son una fuente complementaria del
+reporte. Un cambio histórico de cuenta en el catálogo no vuelve a sumar una
+retención: el registro auxiliar se procesa una sola vez. Las validaciones
+anteriores que incluían nómina sin auxiliar ya no representan el criterio vigente.
 
-Validación de solo lectura en `u883985631_colegiobilingu`, empresa 1,
-2026-10-01 a 2026-10-31, practicadas, Fuente: la consulta corregida recuperó
-**99 registros por $27.132.409,08**, incluidos **5 de nómina por $4.506.475,00**.
-Catorce registros necesitan confirmar la naturaleza del tercero; las bases de los
-asientos sin auxiliar siguen pendientes. No se crearon clasificaciones fiscales
-ni se alteraron movimientos o valores de la base de producción.
-
-El auxiliar contable muestra también pagos de obligaciones y puede contener
-contabilizaciones que difieran de los auxiliares de retención. Por ello, la suma
-neta de todos los movimientos del grupo 2365 no sustituye al valor de las
-retenciones practicadas del período. Deben conciliarse las diferencias de origen;
-no se suman nuevamente asientos de documentos ya soportados por el auxiliar.
+El auxiliar contable muestra también pagos y deudas registradas en esas cuentas;
+sus créditos o saldos pueden diferir del reporte. Las diferencias deben
+conciliarse con los registros auxiliares de retenciones.
 
 ## Retenciones laborales contabilizadas a DIAN
 
@@ -144,13 +130,14 @@ requieren DIAN ni generan obligaciones. No se altera el cálculo del neto salari
 
 Cada crédito de retención nuevo guarda el ID de `nom_doc_registros` en
 `id_registro_doc_tipo_transaccion`. El detalle del asiento y de la CxP identifica
-al empleado y la línea de origen. El reporte fiscal recupera al empleado desde
-esa línea, validando documento y empresa, en lugar de atribuir la retención al
-acreedor DIAN. El caché de trazabilidad diferencia las líneas de un mismo
-comprobante colectivo. Los asientos históricos sin esa referencia conservan su
-resolución anterior. No requiere migración ni modifica documentos ya contabilizados.
+al empleado y la línea de origen. La trazabilidad puede resolver al empleado
+desde esa referencia, validando documento y empresa. Sin embargo, el reporte de
+retenciones exige un registro en `contab_registros_retenciones`: contabilizar el
+crédito o crear su CxP no basta para incluirlo. Esta implementación de nómina no
+crea automáticamente ese registro auxiliar. No requiere migración ni modifica
+documentos ya contabilizados.
 
-Validación local: **20 pruebas focalizadas, 176 aserciones**, con SQLite en memoria:
+Validación local: **22 pruebas focalizadas, 188 aserciones**, con SQLite en memoria:
 
 ```bash
 php vendor/phpunit/phpunit/phpunit --no-configuration \
@@ -166,7 +153,7 @@ La suite nueva verifica contabilización y CxP balanceadas para cinco empleados,
 conceptos manuales/automáticos y dos grupos, previsualización, tercero DIAN
 inválido/inactivo/ajeno, reintegros, ausencia de retención, equivalencia de débito,
 trazabilidad ajena, bloqueo de doble contabilización y rollback/reintento ante un
-fallo de CxP. Las trece regresiones del reporte incluyen históricos, separación
+fallo de CxP. Las quince regresiones del reporte incluyen históricos, separación
 de empresas, anulaciones, clasificación, pagos y conservación de importes.
 
 En esta sesión se usó PHP 8.3 portátil, con compatibilidad temporal de `each()` y
@@ -175,9 +162,16 @@ archivo completo de reportes encontró incompatibilidades del entorno de pruebas
 antiguo: la prueba de exportación no puede escribir las vistas compiladas en
 `storage/framework/views` por permisos locales; Mockery falla al generar el
 doble de la prueba PDF bajo PHP 8.3. Las pruebas de exportación,
-PDF y permiso quedaron fuera de las veinte pruebas focalizadas indicadas; no se
+PDF y permiso quedaron fuera de las veintidós pruebas focalizadas indicadas; no se
 afirma que la suite completa pase. El bootstrap aislado registra ahora el
 proveedor de hashing que requiere la autenticación simulada.
 
 Esta implementación quedó en el repositorio local; no se desplegó ni se
 modificaron datos de producción durante el desarrollo de este cambio.
+
+El cambio al origen exclusivo también se validó con cuatro regresiones de datos
+de certificados (23 aserciones): sumas y devoluciones, filtros de empresa/grupo,
+conceptos y cambios históricos de cuenta. Se utilizó almacenamiento temporal
+fuera del repositorio. La prueba adicional de ICA no pudo completar la emisión
+por la validación de la imagen de firma del entorno aislado; no se contabiliza
+entre las pruebas aprobadas.

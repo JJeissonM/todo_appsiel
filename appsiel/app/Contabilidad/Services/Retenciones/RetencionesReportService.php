@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 
 class RetencionesReportService
 {
-    public function generar($empresaId, array $filtros, $incluirAsientos = true)
+    public function generar($empresaId, array $filtros)
     {
         $clasificador = new ClasificacionRetenciones($empresaId);
         $query = DB::table('contab_registros_retenciones AS r')
@@ -38,23 +38,12 @@ class RetencionesReportService
             'td.prefijo')
             ->orderBy('r.fecha')->orderBy('r.id')->get();
 
-        if ($incluirAsientos) {
-            $rows = array_merge($rows, (new AsientosRetenciones)->obtener($empresaId, $filtros, $clasificador));
-        }
-
         $detalle = []; $resumen = []; $terceros = []; $pendientes = []; $sinClasificar = 0; $casillas = []; $totalesDeclaracion = [];
         foreach ($rows as $row) {
-            if (empty($row->origen_asiento)) {
-                $clasificacion = $clasificador->porRetencion($row->contab_retencion_id, $filtros['naturaleza'], substr($row->fecha, 0, 4));
-                foreach ($clasificacion as $campo => $valor) { $row->$campo = $valor; }
-            }
+            $clasificacion = $clasificador->porRetencion($row->contab_retencion_id, $filtros['naturaleza'], substr($row->fecha, 0, 4));
+            foreach ($clasificacion as $campo => $valor) { $row->$campo = $valor; }
             if (!empty($filtros['codigo_municipio']) && $row->codigo_municipio !== $filtros['codigo_municipio']) { continue; }
             if (!empty($filtros['concepto']) && $row->concepto !== $filtros['concepto']) { continue; }
-            if (!empty($row->origen_asiento)) {
-                if (!empty($filtros['retencion_id']) && (int)$row->contab_retencion_id !== (int)$filtros['retencion_id']) { continue; }
-                if (!empty($filtros['tercero_id']) && (int)$row->core_tercero_id !== (int)$filtros['tercero_id']) { continue; }
-                if (isset($filtros['tarifa']) && $filtros['tarifa'] !== '' && ($row->tasa_retencion === null || (float)$row->tasa_retencion !== (float)$filtros['tarifa'])) { continue; }
-            }
             $row->tipo_impuesto = $row->tipo_impuesto ?: 'SIN_CLASIFICAR';
             if ($row->tipo_impuesto === 'SIN_CLASIFICAR') { $sinClasificar++; }
             if (!empty($filtros['tipo_impuesto']) && $row->tipo_impuesto !== $filtros['tipo_impuesto']) { continue; }
@@ -71,7 +60,6 @@ class RetencionesReportService
             if (!empty($row->clasificacion_origen) && $row->clasificacion_origen !== 'configuracion') {
                 $row->observaciones[] = 'Clasificación de categoría/cuenta; validar en la configuración fiscal anual';
             }
-            if (!empty($row->base_desconocida)) { $row->observaciones[] = 'Asiento sin auxiliar: base sujeta y tarifa pendientes de conciliación'; }
             if (strpos((string)$row->concepto, 'exterior_') === 0) {
                 $row->observaciones[] = 'Completar anexo de pagos al exterior: país, beneficiario y convenio';
             }

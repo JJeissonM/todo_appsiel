@@ -28,9 +28,8 @@ class DatosCertificadosService
             ->select('d.*', 'td.prefijo')->orderBy('d.fecha')->orderBy('d.id');
         if ($f['tercero_id']) { $compras->where('d.core_tercero_id', $f['tercero_id']); }
         $compras=$compras->get();
-        // Certificar sólo auxiliares con base y tarifa. Los asientos suplementarios del reporte
-        // no acreditan esos datos y pueden repetir auxiliares si cambió el catálogo de cuentas.
-        $reporte = (new RetencionesReportService)->generar($empresaId, array_merge($f, ['naturaleza'=>'practicada', 'tipo_impuesto'=>'', 'codigo_municipio'=>'']), false);
+        // Certificar los registros auxiliares de retención, con su base y tarifa originales.
+        $reporte = (new RetencionesReportService)->generar($empresaId, array_merge($f, ['naturaleza'=>'practicada', 'tipo_impuesto'=>'', 'codigo_municipio'=>'']));
         $retenciones = [];
         foreach ($reporte['detalle'] as $r) {
             if ($r->documento_tabla !== 'compras_doc_encabezados' || !isset($proveedores[$r->core_tercero_id])) { continue; }

@@ -158,7 +158,7 @@ class RetencionesReportTest extends TestCase
         $this->assertSame('servicios',$this->datos(['tipo_impuesto'=>'FUENTE'])['detalle']->first()->concepto);
     }
 
-    public function test_octubre_incluye_nomina_sin_catalogo_y_no_resta_pagos_a_la_dian()
+    public function test_excluye_nomina_y_pagos_sin_registro_de_retencion()
     {
         $this->catalogoHistorico();
         DB::table('contab_cuentas')->insert(['id'=>159,'core_empresa_id'=>1,'codigo'=>'236505','descripcion'=>'SALARIOS Y PAGOS LABORALES']);
@@ -175,13 +175,11 @@ class RetencionesReportTest extends TestCase
         DB::table('contab_movimientos')->insert(['core_empresa_id'=>1,'core_tipo_transaccion_id'=>9,'core_tipo_doc_app_id'=>15,'consecutivo'=>1889,'core_tercero_id'=>2,'contab_cuenta_id'=>159,'fecha'=>'2026-10-14','estado'=>'Activo','valor_debito'=>4507000,'valor_credito'=>0]);
         DB::table('contab_movimientos')->insert(['core_empresa_id'=>2,'core_tipo_transaccion_id'=>45,'core_tipo_doc_app_id'=>30,'consecutivo'=>372,'core_tercero_id'=>3,'contab_cuenta_id'=>159,'fecha'=>'2026-10-30','estado'=>'Activo','valor_debito'=>0,'valor_credito'=>-999999]);
         $datos=$this->datos(['fecha_desde'=>'2026-10-01','fecha_hasta'=>'2026-10-31','tipo_impuesto'=>'FUENTE']);
-        $this->assertCount(5,$datos['detalle']);
-        $this->assertEquals(450647500,$datos['retencion_total']);
-        $this->assertCount(5,$datos['terceros']);
-        $this->assertSame([10,11,12,13,14],array_map(function($r){return (int)$r->core_tercero_id;},$datos['detalle']->all()));
-        $this->assertSame('trabajo',$datos['resumen']->first()->concepto);
-        $this->assertSame(93,$datos['resumen']->first()->casilla_retencion);
-        $this->assertCount(0,DB::table('contab_retenciones')->where('cta_compras_id',159)->get());
+        $this->assertCount(0,$datos['detalle']);
+        $this->assertEquals(0,$datos['retencion_total']);
+        $this->assertCount(0,$datos['terceros']);
+        $this->assertCount(0,$datos['resumen']);
+        $this->assertCount(0,$datos['casillas']);
         $this->assertEquals(0,$datos['base_total']);
     }
 
@@ -200,18 +198,48 @@ class RetencionesReportTest extends TestCase
         $this->assertNotEquals(99999900,$datos['detalle']->last()->retencion_centavos);
     }
 
-    public function test_asiento_manual_no_duplica_auxiliar_y_exige_conciliar_base()
+    public function test_asiento_manual_solo_aparece_al_tener_registro_de_retencion()
     {
         $this->documento(5,1,2,5,'Activo');
         DB::table('contab_movimientos')->insert(['core_empresa_id'=>1,'core_tipo_transaccion_id'=>25,'core_tipo_doc_app_id'=>22,'consecutivo'=>5,'core_tercero_id'=>3,'contab_cuenta_id'=>101,'fecha'=>'2026-11-01','estado'=>'Activo','valor_debito'=>0,'valor_credito'=>-100]);
         $datos=$this->datos();
+        $this->assertCount(4,$datos['detalle']);
+        $this->assertEquals(1076400,$datos['retencion_total']);
+        $this->assertCount(0,$datos['pendientes']);
+        $registroId=$this->registro(5,1,1000,100,'practicada');
+        (new TrazabilidadRetenciones)->reconstruir();
+        $datos=$this->datos();
         $this->assertCount(5,$datos['detalle']);
         $this->assertEquals(1086400,$datos['retencion_total']);
-        $this->assertCount(1,$datos['pendientes']);
-        $pendiente=$datos['pendientes']->first();
-        $this->assertSame('Jurídica',$pendiente->tercero);
-        $this->assertEquals(0,$pendiente->base_centavos);
-        $this->assertContains('Asiento sin auxiliar',implode(';',$pendiente->observaciones));
+        $registrado=$datos['detalle']->filter(function($r) use ($registroId){return $r->id==$registroId;})->first();
+        $this->assertSame('Jurídica',$registrado->tercero);
+        $this->assertEquals(100000,$registrado->base_centavos);
+    }
+
+    public function test_cambio_de_cuenta_del_catalogo_no_duplica_retenciones()
+    {
+        // La retención del documento 1 ya está registrada por $2.500.
+        DB::table('contab_movimientos')->where('consecutivo',1)->update(['contab_cuenta_id'=>999]);
+        $datos=$this->datos(['tipo_impuesto'=>'FUENTE']);
+        $this->assertCount(2,$datos['detalle']);
+        $this->assertEquals(750000,$datos['retencion_total']);
+        foreach ($datos['detalle'] as $r) {
+            $this->assertTrue(is_numeric($r->id));
+            $this->assertEquals(1,DB::table('contab_registros_retenciones')->where('id',$r->id)->count());
+        }
+    }
+
+    public function test_registro_inactivo_anulado_o_eliminado_no_reaparece_desde_contabilidad()
+    {
+        foreach (['Inactivo','Anulado'] as $estado) {
+            DB::table('contab_registros_retenciones')->where('id',1)->update(['estado'=>$estado]);
+            $datos=$this->datos();
+            $this->assertCount(3,$datos['detalle']);
+            $this->assertEquals(826400,$datos['retencion_total']);
+        }
+        DB::table('contab_registros_retenciones')->where('id',1)->delete();
+        $this->assertCount(3,$this->datos()['detalle']);
+        $this->assertEquals(826400,$this->datos()['retencion_total']);
     }
 
     public function test_no_resuelve_registro_historico_con_documentos_ambiguos()

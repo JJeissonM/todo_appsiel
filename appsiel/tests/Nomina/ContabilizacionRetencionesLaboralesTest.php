@@ -98,9 +98,16 @@ class ContabilizacionRetencionesLaboralesTest extends TestCase
         $this->assertEquals(0,DB::table('nom_equivalencias_contables')->where('tipo_causacion','crear_cxp')->count());
         $filtros=['fecha_desde'=>'2026-11-01','fecha_hasta'=>'2026-11-30','naturaleza'=>'practicada','tipo_impuesto'=>'FUENTE'];
         $report=(new RetencionesReportService)->generar(1,$filtros);
-        $this->assertEquals(450647500,$report['retencion_total']);
-        $this->assertCount(5,$report['terceros']);
-        $this->assertSame([10,11,12,13,14],array_map(function($r){return (int)$r->core_tercero_id;},$report['detalle']->all()));
+        // Los asientos y CxP de nómina no sustituyen al registro auxiliar de retención.
+        $this->assertEquals(0,$report['retencion_total']);
+        $this->assertCount(0,$report['terceros']);
+        $this->assertCount(0,$report['detalle']);
+        $empleados=[];
+        foreach (DB::table('contab_movimientos')->where('contab_cuenta_id',159)->orderBy('id')->get() as $m) {
+            $origen=(new TrazabilidadRetenciones)->resolver((array)$m);
+            $empleados[]=(int)$origen['core_tercero_id'];
+        }
+        $this->assertSame([10,11,12,13,14],$empleados);
         try {
             (new ContabilizacionDocumentoNomina(1))->almacenar_movimiento_contable();
             $this->fail('Debe impedir una segunda contabilización.');
