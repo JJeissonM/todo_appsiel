@@ -130,14 +130,40 @@ requieren DIAN ni generan obligaciones. No se altera el cálculo del neto salari
 
 Cada crédito de retención nuevo guarda el ID de `nom_doc_registros` en
 `id_registro_doc_tipo_transaccion`. El detalle del asiento y de la CxP identifica
-al empleado y la línea de origen. La trazabilidad puede resolver al empleado
-desde esa referencia, validando documento y empresa. Sin embargo, el reporte de
-retenciones exige un registro en `contab_registros_retenciones`: contabilizar el
-crédito o crear su CxP no basta para incluirlo. Esta implementación de nómina no
-crea automáticamente ese registro auxiliar. No requiere migración ni modifica
-documentos ya contabilizados.
+al empleado y la línea de origen. En la misma transacción se crea un registro
+activo de `contab_registros_retenciones` por deducción, con el empleado como
+retenido y la nómina como documento de origen. La CxP y el asiento conservan a
+DIAN como acreedor. La trazabilidad valida empresa, documento y línea de nómina.
 
-Validación local: **22 pruebas focalizadas, 188 aserciones**, con SQLite en memoria:
+El servicio `RetencionesLaboralesService` utiliza la categoría `RTEFTE` y crea,
+si falta, el concepto `NOM_RETEFTE` («Retenciones laborales») para la cuenta de la
+equivalencia. Serializa esa creación bloqueando la cuenta, y bloquea el documento
+durante su contabilización. Un auxiliar activo previo impide recontabilizar sin
+conciliarlo. La tasa cero del concepto de catálogo representa una tarifa
+variable/no documentada, no una exención.
+
+La nómina persistida conserva el valor descontado, pero no guarda la base
+tributaria depurada ni la tarifa histórica. Por ello no se reconstruyen a partir
+del salario o del descuento. Los campos numéricos obligatorios de base y tarifa
+se guardan en cero con indicadores explícitos `base_pendiente` y
+`tarifa_pendiente` en el detalle JSON, junto a `origen = nomina` y
+`nom_doc_registro_id`. El reporte muestra «Pendiente», agrega una observación,
+conserva el valor retenido y excluye la base desconocida de las casillas de
+bases. Una tarifa pendiente no se selecciona como tarifa fiscal cero. El
+indicador de base pendiente se conserva también al agrupar varias retenciones.
+
+El retiro de contabilización verifica abonos de CxP y CxC y valores pagados antes
+de borrar movimientos. Dentro de una única transacción retira los movimientos,
+anula los auxiliares de retención activos del comprobante y devuelve el documento
+a estado `Activo`. Ante un fallo se revierten todos los cambios. Los registros
+anulados conservan su trazabilidad; una recontabilización crea nuevos auxiliares
+activos sin sumar los anteriores. El alcance utiliza empresa, transacción, tipo
+documental y consecutivo, conservando los comprobantes de otras empresas.
+
+No requiere migración. El reporte sigue tomando exclusivamente registros de
+`contab_registros_retenciones`.
+
+Validación local: **29 pruebas focalizadas, 282 aserciones**, con SQLite en memoria:
 
 ```bash
 php vendor/phpunit/phpunit/phpunit --no-configuration \
@@ -145,33 +171,23 @@ php vendor/phpunit/phpunit/phpunit --no-configuration \
   tests/Nomina/ContabilizacionRetencionesLaboralesTest.php
 php vendor/phpunit/phpunit/phpunit --no-configuration \
   --bootstrap tests/integration/isolated_flow_bootstrap.php \
-  --filter 'test_(?!reporte_estandar|pdf_estandar|no_permite)' \
+  --filter 'test_(?!pdf_estandar|no_permite)' \
   tests/Contabilidad/RetencionesReportTest.php
 ```
 
-La suite nueva verifica contabilización y CxP balanceadas para cinco empleados,
-conceptos manuales/automáticos y dos grupos, previsualización, tercero DIAN
-inválido/inactivo/ajeno, reintegros, ausencia de retención, equivalencia de débito,
-trazabilidad ajena, bloqueo de doble contabilización y rollback/reintento ante un
-fallo de CxP. Las quince regresiones del reporte incluyen históricos, separación
-de empresas, anulaciones, clasificación, pagos y conservación de importes.
+Se comprobaron creación y clasificación del auxiliar por empleado, catálogo
+único por cuenta, CxP, neto salarial, bases/tarifas pendientes y HTML renderizado,
+exclusión de movimientos sin auxiliar, abonos que bloquean el retiro, retiro y
+recontabilización, separación de empresas y rollback por fallos de creación o
+retiro. También se verificaron sintaxis PHP y `git diff --check`.
 
-En esta sesión se usó PHP 8.3 portátil, con compatibilidad temporal de `each()` y
-Carbon fuera del repositorio, sin cambiar `vendor/`. El intento de ejecutar el
-archivo completo de reportes encontró incompatibilidades del entorno de pruebas
-antiguo: la prueba de exportación no puede escribir las vistas compiladas en
-`storage/framework/views` por permisos locales; Mockery falla al generar el
-doble de la prueba PDF bajo PHP 8.3. Las pruebas de exportación,
-PDF y permiso quedaron fuera de las veintidós pruebas focalizadas indicadas; no se
-afirma que la suite completa pase. El bootstrap aislado registra ahora el
-proveedor de hashing que requiere la autenticación simulada.
+Se usó PHP 8.3 portátil con compatibilidad temporal para `each()` y Carbon,
+y directorios temporales de vistas compiladas, fuera del repositorio. No se
+modificó `vendor/`. Las pruebas de PDF y permiso de la suite de reportes no están
+incluidas en las 29 pruebas; no se afirma que toda la suite del proyecto pase.
 
-Esta implementación quedó en el repositorio local; no se desplegó ni se
-modificaron datos de producción durante el desarrollo de este cambio.
-
-El cambio al origen exclusivo también se validó con cuatro regresiones de datos
-de certificados (23 aserciones): sumas y devoluciones, filtros de empresa/grupo,
-conceptos y cambios históricos de cuenta. Se utilizó almacenamiento temporal
-fuera del repositorio. La prueba adicional de ICA no pudo completar la emisión
-por la validación de la imagen de firma del entorno aislado; no se contabiliza
-entre las pruebas aprobadas.
+El código quedó local, pendiente de despliegue. La regularización autorizada de
+NM 373 sí se aplicó a producción: cinco auxiliares, IDs 439–443, por $4.506.475,
+y concepto de catálogo 53. Bases y tarifas pendientes de soporte. Los datos y
+la conciliación posterior están documentados en
+`docs/auditorias/colegio-bilingue-retenciones-noviembre-2026.md` del repositorio.

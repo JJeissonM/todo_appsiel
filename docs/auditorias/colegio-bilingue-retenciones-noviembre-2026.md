@@ -108,3 +108,48 @@ Los cinco registros tienen estado `Pendiente`, valor pagado cero, fecha y vencim
 Antes de insertar se bloquearon el encabezado, los cinco movimientos de retención y las CxP del documento; se verificaron los valores contra los registros de nómina, la identidad de DIAN, la ausencia de CxP DIAN previas, el motor transaccional y la ausencia de triggers en CxP. Se comprobó dentro de la transacción y desde una nueva conexión que las CxP preexistentes y los cinco créditos contables permanecen iguales. También se comprobó dentro de la transacción que el número y totales de movimientos contables del documento permanecen iguales.
 
 Esta intervención no trasladó los créditos contables del empleado a DIAN, no cambió equivalencias contables ni corrigió los otros problemas del reporte. Las CxP salariales pagadas se conservaron. Los datos anteriores, registros insertados y verificación están en `/home/ing_adalberto/.local/state/appsiel-audits/cxp-dian-nm373-20261214-074434/`, con acceso privado del usuario local. El script ejecutado es `/tmp/retenciones-audit/crear_cxp_dian_nm373.py`; rechaza insertar si ya existen CxP DIAN para ese documento.
+
+## Nueva conciliación después de crear las CxP y restringir el origen del reporte
+
+Reconsulta de producción del 14 de diciembre de 2026, empresa 1, fechas 2026-11-01 a 2026-11-30 inclusive, practicadas, Fuente. Todas las consultas se ejecutaron en transacciones de solo lectura cerradas con `ROLLBACK`. Se comparó el origen de datos del reporte con las CxP; no se ejecutó el endpoint HTTP ni se verificó la versión desplegada.
+
+| Origen | Registros | Importe |
+| --- | ---: | ---: |
+| Retenciones Fuente activas en `contab_registros_retenciones` | 62, de 61 documentos de compras | $19.982.181,73 |
+| CxP DIAN de compras | 61 | $19.982.181,73 |
+| CxP DIAN de NM 373, IDs 4232–4236 | 5 | $4.506.475,00 |
+| Total CxP DIAN de noviembre | 66 | $24.488.656,73 |
+| Diferencia CxP menos origen del reporte Fuente | | **$4.506.475,00** |
+
+Todas las CxP DIAN consultadas siguen pendientes, sin pagos. Los 62 registros de retención activos de Fuente tienen encabezados de compras existentes, de la empresa 1 y no anulados. No existe configuración fiscal anual de retenciones para la empresa 1 en 2026; se comprobó la clasificación Fuente por las cuentas del grupo 68.
+
+La comparación agrupada por empresa, transacción, tipo documental y consecutivo, incluyendo documentos presentes en cualquiera de las dos fuentes, arrojó **una sola diferencia: NM 373**, transacción 14, tipo documental 21. Sus cinco CxP suman $4.506.475 y no hay ningún registro en `contab_registros_retenciones` para ese comprobante, ni siquiera sin fecha o con otro estado.
+
+Con el criterio solicitado de incluir exclusivamente registros de `contab_registros_retenciones`, las retenciones laborales no aparecen en el reporte hasta que tengan su registro auxiliar. No hay diferencias monetarias por documento entre el auxiliar Fuente de compras y sus CxP DIAN. El distinto número de registros (62 frente a 61) se explica por la agrupación de líneas dentro de los documentos.
+
+Esta revisión no insertó registros auxiliares ni modificó CxP, movimientos contables o configuración.
+
+## Regularización autorizada de los auxiliares laborales de noviembre
+
+El usuario autorizó crear en producción los registros de retención de empleados de noviembre en `contab_registros_retenciones`. Se ejecutó el 14 de diciembre de 2026 en `u883985631_colegiobilingu`, empresa 1. Estado: **COMMITTED y confirmado desde una conexión independiente**.
+
+Se creó el concepto de catálogo **53**, `NOM_RETEFTE`, «Retenciones laborales», categoría RTEFTE id 3, cuenta de compras/devoluciones 159 (236505). Es un catálogo para retenciones laborales de tarifa variable; su tasa cero no representa una exención. No existía un concepto de retención asociado a esa cuenta.
+
+| Auxiliar creado | Línea de nómina | Tercero retenido | Valor |
+| ---: | ---: | ---: | ---: |
+| 439 | 539012 | 414 | $2.117.725,00 |
+| 440 | 539038 | 427 | $420.000,00 |
+| 441 | 539088 | 2110 | $945.000,00 |
+| 442 | 539093 | 383 | $630.000,00 |
+| 443 | 539165 | 476 | $393.750,00 |
+| Total | | | **$4.506.475,00** |
+
+Todos son retenciones practicadas activas, fecha 2026-11-30, con documento `nom_doc_encabezados`, id 2304 (NM 373), y naturaleza del retenido `natural`. El retenido es el empleado, no DIAN. El detalle JSON identifica la línea, concepto de nómina, asiento contable y CxP que soportan cada valor.
+
+La nómina y las cuotas originales no contienen una base depurada ni una tarifa documentada; no hay parámetros históricos de Retefuente para esos cinco contratos. Se conservaron los importes reales y se marcaron base y tarifa pendientes en el detalle. Los campos numéricos obligatorios se guardaron en cero como soporte de almacenamiento, sin considerarlos bases o tarifas fiscales verificadas. El código local del reporte muestra estos datos como «Pendiente» y conserva la observación.
+
+La operación bloqueó encabezado, líneas de nómina, movimientos y cuenta; comprobó la ausencia de auxiliares previos, los cinco descuentos, sus asientos y CxP, la identidad de los retenidos, el motor transaccional y la ausencia de triggers en las tablas de escritura. No alteró registros de nómina, CxP ni asientos. Se verificó su conservación antes de confirmar y desde una conexión nueva.
+
+Después de la operación hay **67 auxiliares Fuente activos por $24.488.656,73**, frente a **66 CxP DIAN por $24.488.656,73** para noviembre. La comparación agrupada por transacción, tipo documental y consecutivo, incluyendo documentos presentes en cualquiera de las dos fuentes, arroja **cero diferencias mayores a un centavo**. La diferencia de cantidades corresponde a agrupación de líneas.
+
+Respaldo privado y resultados: `/home/ing_adalberto/.local/state/appsiel-audits/retenciones-nm373-20261214-081353/`. Script ejecutado: `/tmp/retenciones-audit/crear_auxiliar_nm373.py`. El script rechaza volver a insertar si existen auxiliares del documento. No se ejecutó un retiro ni una recontabilización de NM 373 en producción; la integración de creación/retiro quedó implementada y probada localmente, pendiente de despliegue.

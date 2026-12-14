@@ -35,7 +35,7 @@
                 <td>{{ $fila->periodo }}</td><td>{{ $fila->tipo_impuesto }}</td><td>{{ $fila->concepto_nombre }}</td>
                 <td>{{ ['natural' => 'Natural', 'juridica' => 'Jurídica', 'sin_clasificar' => 'Sin clasificar'][$fila->persona] }}</td><td>{{ $fila->codigo_municipio }} / {{ $fila->actividad_ica }}</td>
                 <td>{{ $fila->casilla_base }}</td><td>{{ $fila->casilla_retencion }}</td>
-                <td class="numero">{{ number_format($fila->base_centavos / 100, 2, ',', '.') }}</td>
+                <td class="numero">{{ !empty($fila->base_desconocida) ? 'Pendiente' : number_format($fila->base_centavos / 100, 2, ',', '.') }}</td>
                 <td class="numero">{{ number_format($fila->retencion_centavos / 100, 2, ',', '.') }}</td>
                 <td>{{ implode('; ', $fila->observaciones) }}</td>
             </tr>
@@ -68,7 +68,7 @@
                 <td style="mso-number-format:'\@';">{{ $fila->numero_identificacion }}</td><td>{{ $fila->digito_verificacion }}</td><td>{{ $fila->tercero ?: 'Sin identificar' }}</td>
                 <td>{{ ['natural' => 'Natural', 'juridica' => 'Jurídica', 'sin_clasificar' => 'Sin clasificar'][$fila->persona] }}</td><td>{{ $fila->codigo_municipio }} / {{ $fila->actividad_ica }}</td>
                 <td class="numero">{{ $fila->tasa_retencion === null ? 'Pendiente' : number_format($fila->tasa_retencion, 4, ',', '.') }}</td><td class="numero">@if($fila->tipo_impuesto === 'ICA' && $fila->tasa_retencion !== null){{ number_format($fila->tasa_retencion * 10, 4, ',', '.') }}@endif</td>
-                <td class="numero">{{ number_format($fila->base_centavos / 100, 2, ',', '.') }}</td><td class="numero">{{ number_format($fila->retencion_centavos / 100, 2, ',', '.') }}</td></tr>
+                <td class="numero">{{ !empty($fila->base_desconocida) ? 'Pendiente' : number_format($fila->base_centavos / 100, 2, ',', '.') }}</td><td class="numero">{{ number_format($fila->retencion_centavos / 100, 2, ',', '.') }}</td></tr>
         @endforeach
         </tbody>
         <tfoot><tr><th colspan="10">TOTAL</th><th class="numero">{{ number_format($base_total / 100, 2, ',', '.') }}</th><th class="numero">{{ number_format($retencion_total / 100, 2, ',', '.') }}</th></tr></tfoot>
@@ -88,7 +88,7 @@
                 <td>{{ $fila->numero_identificacion }}-{{ $fila->digito_verificacion }} {{ $fila->tercero }}</td>
                 <td>{{ ['natural' => 'Natural', 'juridica' => 'Jurídica', 'sin_clasificar' => 'Sin clasificar'][$fila->persona] }}</td><td>{{ $fila->codigo_municipio }} / {{ $fila->actividad_ica }}</td>
                 <td class="numero">{{ $fila->tasa_retencion === null ? 'Pendiente' : number_format($fila->tasa_retencion, 4, ',', '.') }}</td>
-                <td class="numero">{{ number_format($fila->base_centavos / 100, 2, ',', '.') }}</td><td class="numero">{{ number_format($fila->retencion_centavos / 100, 2, ',', '.') }}</td>
+                <td class="numero">{{ !empty($fila->base_desconocida) ? 'Pendiente' : number_format($fila->base_centavos / 100, 2, ',', '.') }}</td><td class="numero">{{ number_format($fila->retencion_centavos / 100, 2, ',', '.') }}</td>
                 <td>{{ $fila->numero_certificado }}</td><td>{{ implode('; ', $fila->observaciones) }}</td></tr>
         @endforeach
         </tbody>

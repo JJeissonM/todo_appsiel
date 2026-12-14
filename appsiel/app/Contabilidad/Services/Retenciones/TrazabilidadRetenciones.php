@@ -17,6 +17,10 @@ class TrazabilidadRetenciones
 
     public function resolver(array $registro)
     {
+        $detalle = isset($registro['detalle']) ? json_decode($registro['detalle'], true) : null;
+        if (is_array($detalle) && isset($detalle['origen'], $detalle['nom_doc_registro_id']) && $detalle['origen'] === 'nomina') {
+            $registro['id_registro_doc_tipo_transaccion'] = (int)$detalle['nom_doc_registro_id'];
+        }
         if ($this->tablasDisponibles === null) {
             $this->tablasDisponibles = array_filter(static::tablasDocumentos(), function ($tabla) {
                 return Schema::hasTable($tabla);

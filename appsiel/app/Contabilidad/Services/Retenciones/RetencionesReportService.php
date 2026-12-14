@@ -40,6 +40,13 @@ class RetencionesReportService
 
         $detalle = []; $resumen = []; $terceros = []; $pendientes = []; $sinClasificar = 0; $casillas = []; $totalesDeclaracion = [];
         foreach ($rows as $row) {
+            $datosNomina = isset($row->detalle) ? json_decode($row->detalle, true) : null;
+            $esNomina = is_array($datosNomina) && isset($datosNomina['origen']) && $datosNomina['origen'] === 'nomina';
+            $row->base_desconocida = $esNomina && !empty($datosNomina['base_pendiente']);
+            if ($esNomina && !empty($datosNomina['tarifa_pendiente'])) {
+                $row->tasa_retencion = null;
+                if (isset($filtros['tarifa']) && $filtros['tarifa'] !== '') { continue; }
+            }
             $clasificacion = $clasificador->porRetencion($row->contab_retencion_id, $filtros['naturaleza'], substr($row->fecha, 0, 4));
             foreach ($clasificacion as $campo => $valor) { $row->$campo = $valor; }
             if (!empty($filtros['codigo_municipio']) && $row->codigo_municipio !== $filtros['codigo_municipio']) { continue; }
@@ -56,7 +63,11 @@ class RetencionesReportService
                 ? ConceptosDeclaracion::opciones()[$row->concepto] : 'Sin clasificar';
             list($row->casilla_base, $row->casilla_retencion) = ConceptosDeclaracion::casillas($row->concepto, $row->persona, $row->anio);
             if ($filtros['naturaleza'] !== 'practicada') { $row->casilla_base = null; $row->casilla_retencion = null; }
+            if ($row->base_desconocida) { $row->casilla_base = null; }
             $row->observaciones = [];
+            if ($row->base_desconocida || $row->tasa_retencion === null) {
+                $row->observaciones[] = 'Retención laboral: base depurada y tarifa pendientes de soporte; se conserva el descuento registrado en nómina';
+            }
             if (!empty($row->clasificacion_origen) && $row->clasificacion_origen !== 'configuracion') {
                 $row->observaciones[] = 'Clasificación de categoría/cuenta; validar en la configuración fiscal anual';
             }
@@ -132,6 +143,7 @@ class RetencionesReportService
             $grupos[$clave]->cantidad = 0;
         }
         $grupos[$clave]->base_centavos += $row->base_centavos;
+        $grupos[$clave]->base_desconocida = $grupos[$clave]->base_desconocida || $row->base_desconocida;
         $grupos[$clave]->retencion_centavos += $row->retencion_centavos;
         $grupos[$clave]->cantidad++;
         $grupos[$clave]->observaciones = array_unique(array_merge($grupos[$clave]->observaciones, $row->observaciones));

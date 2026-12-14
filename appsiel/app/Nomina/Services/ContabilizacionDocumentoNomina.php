@@ -689,6 +689,11 @@ class ContabilizacionDocumentoNomina
 				throw new \RuntimeException('El documento de nómina ya tiene movimientos contables registrados.');
 			}
 
+			$retenciones = new RetencionesLaboralesService;
+			if ($retenciones->registros($documento)->where('estado', 'Activo')->exists()) {
+				throw new \RuntimeException('El documento ya tiene registros activos de retenciones.');
+			}
+
 			foreach ($this->movimiento_contabilizar as $movimiento )
 			{
 				// Omitir movimientos de valor cero sin errores de integridad,
@@ -728,7 +733,12 @@ class ContabilizacionDocumentoNomina
             $datos['creado_por'] = $movimiento->creado_por;
             $datos['estado'] = 'Activo';
 
-				ContabMovimiento::create( $datos );
+				$asiento = ContabMovimiento::create( $datos );
+				if (!$asiento->exists) { throw new \RuntimeException('No se guardó el movimiento contable de nómina.'); }
+				if (!$movimiento->es_contrapartida && $this->es_retencion_laboral($movimiento->concepto)) {
+					$retenciones->registrar($documento, $datos['id_registro_doc_tipo_transaccion'],
+						$datos['contab_cuenta_id'], $movimiento->valor_credito, $movimiento->creado_por);
+				}
 
 			// Generar CxP
             if ( $movimiento->tipo_transaccion == 'crear_cxp' )
@@ -740,7 +750,8 @@ class ContabilizacionDocumentoNomina
                 $datos['saldo_pendiente'] = $movimiento->valor_credito;
                 $datos['estado'] = 'Pendiente';
 				$datos['detalle'] = $datos['detalle_operacion'];
-                CxpMovimiento::create( $datos );
+                $obligacion = CxpMovimiento::create( $datos );
+                if (!$obligacion->exists) { throw new \RuntimeException('No se guardó la CxP de nómina.'); }
             }
 
             // Anticipos de CxP
@@ -798,7 +809,9 @@ class ContabilizacionDocumentoNomina
             }
 			}
 
-			$documento->marcar_contabilizado();
+			if (!$documento->marcar_contabilizado()) {
+				throw new \RuntimeException('No se pudo marcar la nómina como contabilizada.');
+			}
 			$this->encabezado_doc = $documento;
 		});
 	}
@@ -834,47 +847,42 @@ class ContabilizacionDocumentoNomina
 
 	public function retirar_contabilizacion()
 	{
-        $array_wheres2 = [ 'core_empresa_id'=>$this->encabezado_doc->core_empresa_id, 
-            'core_tipo_transaccion_id' => $this->encabezado_doc->core_tipo_transaccion_id,
-            'core_tipo_doc_app_id' => $this->encabezado_doc->core_tipo_doc_app_id,
-            'consecutivo' => $this->encabezado_doc->consecutivo];
-
-        // VALIDACIONES DE ABONOS DE CXC
-        $array_where = ['core_empresa_id'=>$this->encabezado_doc->core_empresa_id, 
-            'doc_cxc_transacc_id' => $this->encabezado_doc->core_tipo_transaccion_id,
-            'doc_cxc_tipo_doc_id' => $this->encabezado_doc->core_tipo_doc_app_id,
-            'doc_cxc_consecutivo' => $this->encabezado_doc->consecutivo];
-        $cantidad = CxcAbono::where( $array_where )->count();
-
-        if( $cantidad != 0 )
-        {
-            return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxC.';
+        if (is_null($this->encabezado_doc)) {
+            return 'El documento de nómina no existe.';
         }
-
-		// Se retira movimiento de cartera y anticipos
-        CxcMovimiento::where( $array_wheres2 )->delete();
-
-        // VALIDACION DE ABONOS DE CXP
-        $array_where = ['core_empresa_id'=>$this->encabezado_doc->core_empresa_id, 
-            'doc_cxp_transacc_id' => $this->encabezado_doc->core_tipo_transaccion_id,
-            'doc_cxp_tipo_doc_id' => $this->encabezado_doc->core_tipo_doc_app_id,
-            'doc_cxp_consecutivo' => $this->encabezado_doc->consecutivo];
-        $cantidad = CxpAbono::where( $array_where )
-                                ->count();
-
-        if( $cantidad != 0 )
-        {
-            return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxP.';
-        }
-
-        // Se retira movimiento de cartera y anticipos
-        CxpMovimiento::where( $array_wheres2 )->delete();
-
-        // RETIRO DEL MOVIMIENTO CONTABLE
-		ContabMovimiento::where( $array_wheres2 )->delete();
-
-        $this->encabezado_doc->marcar_activo();
-
-		return 'ok';
+        return DB::transaction(function () {
+            $documento = NomDocEncabezado::where('id', $this->encabezado_doc->id)->lockForUpdate()->first();
+            if (!$documento) { return 'El documento de nómina no existe.'; }
+            $key = ['core_empresa_id'=>$documento->core_empresa_id,
+                'core_tipo_transaccion_id'=>$documento->core_tipo_transaccion_id,
+                'core_tipo_doc_app_id'=>$documento->core_tipo_doc_app_id, 'consecutivo'=>$documento->consecutivo];
+            $cxp = CxpMovimiento::where($key)->lockForUpdate()->get();
+            CxcMovimiento::where($key)->lockForUpdate()->get();
+            // Validar ambos módulos antes de efectuar cualquier retiro.
+            $abonosCxc = CxcAbono::where('core_empresa_id', $documento->core_empresa_id)
+                ->where('doc_cxc_transacc_id', $documento->core_tipo_transaccion_id)
+                ->where('doc_cxc_tipo_doc_id', $documento->core_tipo_doc_app_id)
+                ->where('doc_cxc_consecutivo', $documento->consecutivo)->exists();
+            if ($abonosCxc) { return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxC.'; }
+            $abonosCxp = CxpAbono::where('core_empresa_id', $documento->core_empresa_id)
+                ->where('doc_cxp_transacc_id', $documento->core_tipo_transaccion_id)
+                ->where('doc_cxp_tipo_doc_id', $documento->core_tipo_doc_app_id)
+                ->where('doc_cxp_consecutivo', $documento->consecutivo)->exists();
+            foreach ($cxp as $obligacion) {
+                if (abs((float)$obligacion->valor_pagado) > 0.005) { $abonosCxp = true; }
+            }
+            if ($abonosCxp) { return 'Documento NO puede ser retirado. Algunos registros tienen abonos de CxP.'; }
+            CxcMovimiento::where($key)->delete();
+            CxpMovimiento::where($key)->delete();
+            ContabMovimiento::where($key)->delete();
+            (new RetencionesLaboralesService)->registros($documento)->where('estado', 'Activo')
+                ->update(['estado'=>'Anulado', 'modificado_por'=>$this->usuario_actual()]);
+            if (!$documento->marcar_activo()) {
+                throw new \RuntimeException('No se pudo actualizar el estado del documento de nómina.');
+            }
+            $this->encabezado_doc = $documento;
+            $this->movimiento_contabilizar = null;
+            return 'ok';
+        });
 	}
 }
