@@ -2,55 +2,44 @@
 
 namespace App\web;
 
-use Illuminate\Database\Eloquent\Model;
+use App\PaginaWeb\CmsRecord;
+use App\PaginaWeb\Services\SectionCatalog;
 
-class Seccion extends Model
+class Seccion extends CmsRecord
 {
-  protected $table = 'pw_seccion';
-  protected $fillable = ['id', 'nombre', 'descripcion', 'preview', 'created_at', 'updated_at', 'tipo'];
+    protected $table = 'pw_seccion';
+    public $urls_acciones = '{"create":"web/create","edit":"web/id_fila/edit","show":"web/id_fila","eliminar":"pagina_web/catalogos/secciones/id_fila/eliminar"}';
+    protected $fillable = array('nombre', 'descripcion', 'preview', 'tipo', 'codigo', 'is_active', 'orden');
+    protected static $listColumns = array('nombre' => 'Nombre', 'codigo' => 'Componente', 'is_active' => 'Activa', 'orden' => 'Orden');
+    public $encabezado_tabla = array('Selección', 'Nombre', 'Componente', 'Activa', 'Orden');
 
-  public $encabezado_tabla = ['<i style="font-size: 20px;" class="fa fa-check-square-o"></i>', 'Nombre', 'Descripción', 'URL imágen'];
+    protected static function boot()
+    {
+        parent::boot();
+        static::saving(function ($section) {
+            $rules = array(
+                'nombre' => 'required|string|max:255',
+                'descripcion' => 'required|string|max:255',
+                'codigo' => 'required|in:' . implode(',', array_keys(SectionCatalog::definitions())) . '|unique:pw_seccion,codigo,' . ($section->id ?: 'NULL'),
+                'tipo' => 'required|in:ESTANDAR,GENERICO',
+                'is_active' => 'required|boolean',
+                'orden' => 'required|integer|min:0',
+                'preview' => 'string|max:255',
+            );
+            $validator = \Validator::make($section->getAttributes(), $rules);
+            if ($validator->fails()) throw new \Illuminate\Validation\ValidationException($validator);
+        });
+    }
 
-  public $urls_acciones = '{"create":"web/create","edit":"web/id_fila/edit","imprimir":"no","eliminar":"no","cambiar_estado":"no"}';
+    public function widgets() { return $this->hasMany(Widget::class, 'seccion_id'); }
 
-  public function widgets()
-  {
-    return $this->hasMany(Widget::class, 'seccion_id');
-  }
+    public function validar_eliminacion($id)
+    {
+        return Widget::where('seccion_id', $id)->exists() ? 'La sección tiene bloques asociados. Puede desactivarla.' : 'ok';
+    }
 
-
-  // METODO PARA LA VISTA INDEX
-  public static function consultar_registros($nro_registros, $search)
-  {
-    return Seccion::select(
-      'nombre AS campo1',
-      'descripcion AS campo2',
-      'preview AS campo3',
-      'id AS campo4'
-    )->where("nombre", "LIKE", "%$search%")
-      ->orWhere("descripcion", "LIKE", "%$search%")
-      ->orWhere("preview", "LIKE", "%$search%")
-      ->orderBy('created_at', 'DESC')
-      ->paginate($nro_registros);
-  }
-
-  public static function sqlString($search)
-  {
-    $string = Seccion::select(
-      'nombre AS NOMBRE',
-      'descripcion AS DESCRIPCIÓN',
-      'preview AS URL_IMAGEN'
-    )->where("nombre", "LIKE", "%$search%")
-      ->orWhere("descripcion", "LIKE", "%$search%")
-      ->orWhere("preview", "LIKE", "%$search%")
-      ->orderBy('created_at', 'DESC')
-      ->toSql();
-    return str_replace('?', '"%' . $search . '%"', $string);
-  }
-
-  //Titulo para la exportación en PDF y EXCEL
-  public static function tituloExport()
-  {
-    return "LISTADO DE SECCIONES";
-  }
+    public static function opciones_campo_select()
+    {
+        return static::where('is_active', 1)->orderBy('orden')->lists('nombre', 'id')->all();
+    }
 }

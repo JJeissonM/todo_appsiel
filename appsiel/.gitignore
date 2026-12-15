@@ -9,3 +9,6 @@
 Homestead.yaml
 Homestead.json
 .env
+/storage/app/cms-backups/
+/storage/app/cms-migrations/
+/storage/app/cms-media/

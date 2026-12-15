@@ -38,6 +38,16 @@ class HotelReservation extends Model
         });
     }
 
+    public function save(array $options = array())
+    {
+        return DB::transaction(function () use ($options) {
+            $company = $this->empresa_id ?: (Auth::check() ? Auth::user()->empresa_id : 0);
+            $roomIds = array_filter(array($this->room_id, $this->getOriginal('room_id')));
+            HotelRoom::where('empresa_id', $company)->whereIn('id', $roomIds)->orderBy('id')->lockForUpdate()->get();
+            return parent::save($options);
+        });
+    }
+
     public static function statuses()
     {
         return array(self::STATUS_ACTIVA, self::STATUS_CUMPLIDA, self::STATUS_ANULADA);
@@ -122,10 +132,12 @@ class HotelReservation extends Model
 
     private static function validateAvailability($reservation)
     {
-        $message = app(HotelReservationService::class)->getAvailabilityError($reservation);
+        $message = app(HotelReservationService::class)->getAvailabilityError($reservation, true);
 
         if (!is_null($message)) {
-            throw new \Exception($message);
+            $validator = \Validator::make(array(), array());
+            $validator->errors()->add('reserved_from', $message);
+            throw new \Illuminate\Validation\ValidationException($validator);
         }
     }
 

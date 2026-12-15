@@ -51,6 +51,11 @@ class Handler extends ExceptionHandler
      */
     public function render($request, Exception $e)
     {
+        if ($e instanceof \Illuminate\Session\TokenMismatchException && $request->is('hotel-online/*')) {
+            $message = 'Tu sesión venció. Abre nuevamente el formulario de reservas.';
+            if ($request->ajax() || $request->wantsJson()) return response()->json(array('message' => $message), 419);
+            return redirect('sitio-reservas')->withErrors(array('booking' => $message));
+        }
         if ($e instanceof HttpException && $e->getStatusCode() === 422) {
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json(['message' => $e->getMessage()], 422);

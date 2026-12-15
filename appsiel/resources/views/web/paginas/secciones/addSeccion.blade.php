@@ -66,6 +66,7 @@
             <div id="wrapper">
                 <ul class="list-group">
                     <?php $primero = true?>
+                    @if(count($secciones) === 0)<li class="list-group-item">No hay secciones activas en el catálogo.</li>@endif
                     @foreach($secciones as $seccion)
                         @if($primero)
                             <li class="list-group-item activo"
@@ -89,7 +90,7 @@
                                     <p>{{$seccion->descripcion}}</p>
                                     <input type="hidden" name="_token" value="{{csrf_token()}}">
                                     <input type="hidden" name="seccion_id" value="{{$seccion->id}}">
-                                    <<input type="hidden" name="pagina_id" value="{{$pagina}}">
+                                    <input type="hidden" name="pagina_id" value="{{$pagina}}">
                                     <button class="btn btn-info">Añadir</button>
                                 </form>
                             </div>

@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('/', 'PaginaWeb\FrontEndController@inicio');
+Route::get('cms-media/{filename}', 'web\CmsMediaController@show');
 
 // Publicar los archivos de Nube cuando public_path no es el DocumentRoot.
 Route::get('nube/{path}', 'web\NubeController@archivo')->where('path', '.*');
@@ -296,7 +297,10 @@ include __DIR__ . '/cxp_routes.php';
 include __DIR__ . '/nomina_routes.php';
 
 // Aplicación PÁGINA WEB
-include __DIR__ . '/pagina_web_routes.php';
+Route::group(array('cms_admin' => true), function () {
+    include __DIR__ . '/pagina_web_routes.php';
+});
+include __DIR__ . '/public_hotel_routes.php';
 
 // Aplicación CONSULTORIO MÉDICO
 include __DIR__ . '/consultorio_medico_routes.php';

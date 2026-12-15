@@ -16,6 +16,8 @@
                 <form action="{{route('paginas.store').$variables_url}}" method="post" enctype="multipart/form-data">
                     <input type="hidden" name="_token" value="{{csrf_token()}}">
                     <div class="form-row">
+                        <div class="col-md-8"><label>Descripción para buscadores</label><textarea name="meta_description" class="form-control" maxlength="300">{{ old('meta_description') }}</textarea></div>
+                        <div class="col-md-4"><label>Plantilla</label><select name="template" class="form-control"><option value="legacy">Clásica</option><option value="hotel">Hotel</option></select></div>
                         <div class="col-md-4">
                             <div class="form-group">
                                 <label for="">Titulo</label>

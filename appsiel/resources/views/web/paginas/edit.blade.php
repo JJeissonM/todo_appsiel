@@ -15,6 +15,8 @@
             <div class="card-body">
                 {!! Form::open(['url' => route('paginas.update',$pagina->id).$variables_url, 'method' => 'put','files'=>true]) !!}
                     <div class="form-row">
+                        <div class="col-md-8"><label>Descripción para buscadores</label><textarea name="meta_description" class="form-control" maxlength="300">{{ old('meta_description', $pagina->meta_description) }}</textarea></div>
+                        <div class="col-md-4"><label>Plantilla</label>{{Form::select('template', ['legacy'=>'Clásica', 'hotel'=>'Hotel'], $pagina->template, ['class'=>'form-control'])}}</div>
                         <div class="col-md-4">
                             <div class="form-group">
                                 <label for="">Titulo</label>

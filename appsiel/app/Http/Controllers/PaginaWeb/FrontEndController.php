@@ -36,7 +36,7 @@ class FrontEndController extends Controller
         // Se continua si la aplicación página web está activa
 
         // Obtener la página que está marcada como pagina_inicio (se debe validar que en la creación de páginas solo haya una)
-        $pagina = Pagina::where('pagina_inicio',1)->get()->first();
+        $pagina = Pagina::whereIn('estado', array('Activo', 'Activa'))->where('pagina_inicio',1)->get()->first();
 
         // Si se envía el ID de una página, por url
         if ( Input::get('pagina_id') != null )

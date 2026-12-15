@@ -69,7 +69,7 @@ class HotelReservationService
         return null;
     }
 
-    public function getAvailabilityError($reservation)
+    public function getAvailabilityError($reservation, $locking = false)
     {
         if ($reservation->status != HotelReservation::STATUS_ACTIVA) {
             return null;
@@ -79,9 +79,9 @@ class HotelReservationService
             return null;
         }
 
-        $room = HotelRoom::where('empresa_id', $reservation->empresa_id)
-            ->where('id', $reservation->room_id)
-            ->first();
+        $roomQuery = HotelRoom::where('empresa_id', $reservation->empresa_id)->where('id', $reservation->room_id);
+        if ($locking) $roomQuery->lockForUpdate();
+        $room = $roomQuery->first();
 
         if (is_null($room)) {
             return 'La habitacion seleccionada no existe.';
@@ -107,19 +107,21 @@ class HotelReservationService
             $query->where('id', '<>', $reservation->id);
         }
 
-        if ($query->exists()) {
+        if ($locking) $query->lockForUpdate();
+        if ($query->first()) {
             return 'La habitacion ya tiene una reserva activa que se cruza con ese rango de fecha y hora.';
         }
 
-        $activeStay = HotelStay::where('empresa_id', $reservation->empresa_id)
+        $activeStayQuery = HotelStay::where('empresa_id', $reservation->empresa_id)
             ->where('room_id', $reservation->room_id)
             ->where('status', HotelStay::STATUS_ACTIVA)
             ->where('check_in_at', '<', $reservation->reserved_until)
             ->where(function ($query) use ($reservation) {
                 $query->whereNull('expected_check_out_at')
                     ->orWhere('expected_check_out_at', '>', $reservation->reserved_from);
-            })
-            ->exists();
+            });
+        if ($locking) $activeStayQuery->lockForUpdate();
+        $activeStay = $activeStayQuery->first();
 
         if ($activeStay) {
             return 'La habitacion tiene una estadia activa que se cruza con ese rango de fecha y hora.';

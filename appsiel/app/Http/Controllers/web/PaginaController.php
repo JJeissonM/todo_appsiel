@@ -4,6 +4,9 @@ namespace App\Http\Controllers\web;
 
 use App\Http\Controllers\web\services\FactoryCompents;
 use App\web\Configuraciones;
+use App\PaginaWeb\Services\PageService;
+use App\PaginaWeb\Services\SectionCatalog;
+use App\PaginaWeb\Services\WidgetService;
 use App\web\Pagina;
 
 use App\Http\Controllers\Controller;
@@ -26,7 +29,7 @@ class PaginaController extends Controller
 
     public function __construct()
     {
-        //$this->middleware('auth')->except('showPage');
+        $this->middleware('auth', array('except' => array('showPage', 'validar_email')));
     }
 
     public function index()
@@ -103,14 +106,14 @@ class PaginaController extends Controller
     public function secciones($id)
     {
 
-        $pagina = Pagina::find($id);
-        $widgets = $pagina->widgets()->orderBy('orden')->get();
+        $pagina = Pagina::findOrFail($id);
+        $widgets = $pagina->widgets()->with('seccion')->orderBy('orden')->orderBy('id')->get();
         $secciones = [];
         foreach ($widgets as $widget)
         {
             if ( is_null($widget->seccion) )
             {
-                dd( $widget );
+                continue;
             }
                 
             $secciones[] = [
@@ -127,30 +130,9 @@ class PaginaController extends Controller
     public function store(Request $request)
     {
 
-        if ($request->pagina_inicio) {
-
-            $principal = Pagina::where('pagina_inicio', true)->get()->first();
-            if ($principal) {
-                $principal->pagina_inicio = !$principal->pagina_inicio;
-                $principal->save();
-            }
-        }
-
-        $pagina = Pagina::create($request->all());
-        $pagina->slug = "sitio-" . self::generar_slug($request->titulo);
-        $pagina->save();
-
-        if ($request->hasFile('favicon')) {
-
-            $file = $request->file('favicon');
-            $name = time() . $file->getClientOriginalName();
-
-            $filename = "img/" . $name;
-            $flag = file_put_contents($filename, file_get_contents($file->getRealPath()), LOCK_EX);
-            if ($flag !== false) {
-                $pagina->fill(['favicon' => $filename])->save();
-            }
-        }
+        $this->validatePage($request);
+        $pagina = app(PageService::class)->save($request->all());
+        if ($request->hasFile('favicon')) app(PageService::class)->favicon($pagina, $request->file('favicon'));
 
         $variables_url = '?id=' . Input::get('id');
         return redirect('paginas' . $variables_url);
@@ -158,20 +140,7 @@ class PaginaController extends Controller
 
     public function generar_slug($cadena)
     {
-        $slug_original = str_slug($cadena);
-        $slug_nuevo = $slug_original;
-        $existe = true;
-        $i = 2;
-        while ($existe) {
-            $registro = Pagina::where('slug', $slug_nuevo)->get()->first();
-            if (!is_null($registro)) {
-                $slug_nuevo = $slug_original . '-' . $i;
-                $i++;
-            } else {
-                $existe = false;
-            }
-        }
-        return $slug_nuevo;
+        return app(PageService::class)->uniqueSlug($cadena);
     }
 
     public function addSeccion($id)
@@ -191,38 +160,19 @@ class PaginaController extends Controller
             ]
         ];
         $pagina = $id;
-        //$secciones = Seccion::all();
-        $sec = config('web.secciones');
-        $secciones = null;
-        if ($sec != null) {
-            foreach ($sec as $s) {
-                $secciones[] = new Seccion($s);
-            }
-        }
+        Pagina::findOrFail($id);
+        $secciones = app(SectionCatalog::class)->available();
         $variables_url = '?id=' . Input::get('id');
         return view('web.paginas.secciones.addSeccion', compact('secciones', 'miga_pan', 'pagina', 'variables_url'));
     }
 
     public function nuevaSeccion(Request $request)
     {
-        $exist = Widget::where([
-            ['pagina_id', $request->pagina_id],
-            ['seccion_id', $request->seccion_id]
-        ])->first();
-
-        /*if ($exist) {
-            $message = "Sección ya registrada en la pagina actual selecionada";
-            return redirect()->back()->with('mensaje_error', $message)->withInput($request->input());
-        }*/
-
-        $widget = new Widget();
-        $widget->pagina_id = $request->pagina_id;
-        $widget->seccion_id = $request->seccion_id;
-        $orden = Widget::where('pagina_id', $request->pagina_id)->count();
-        $widget->orden = $orden + 1;
-        $widget->estado = 'ACTIVO';
-
-        $flag = $widget->save();
+        $this->validate($request, array('pagina_id' => 'required|integer|exists:pw_paginas,id', 'seccion_id' => 'required|integer|exists:pw_seccion,id'));
+        $section = Seccion::where('id', $request->seccion_id)->where('is_active', 1)->firstOrFail();
+        if (!isset(SectionCatalog::definitions()[$section->codigo])) abort(422);
+        $widget = app(WidgetService::class)->add($request->pagina_id, $section);
+        $flag = $widget->exists;
 
         if ($flag) {
             $message = "Sección seleccionada correctamente.";
@@ -234,6 +184,7 @@ class PaginaController extends Controller
 
     public function showPage($slug)
     {
+        if (\App\Sistema\Aplicacion::where('app', 'pagina_web')->value('estado') === 'Inactivo') abort(404);
         if ( !Schema::hasTable('pw_paginas') )
         {
             return redirect('/inicio')->with('flash_message','La página a la que intenta acceder no existe.');
@@ -254,28 +205,29 @@ class PaginaController extends Controller
         }
 
         // Para Páginas de Artículos
-        $pagina = Pagina::where('slug', $slug)->first();
-
-        if (is_null($pagina)) {
-            $pagina = Pagina::where('pagina_inicio', 1)->get()->first();
-        }
+        $pagina = Pagina::where('slug', $slug)->whereIn('estado', array('Activa', 'Activo'))->firstOrFail();
 
         $configuracion = Configuraciones::all()->first();
 
-        $widgets = $pagina->widgets()->orderBy('orden')->get();
+        $widgets = $pagina->widgets()->with('seccion')->where('estado', 'ACTIVO')->orderBy('orden')->orderBy('id')->get();
 
         $view = [];
         $links = [];
         $estilos = [];
         $scripts = [];
+        $hasBookingForm = false;
         if (count($widgets) > 0) {
             foreach ($widgets as $widget) {
-                $factory = new FactoryCompents($widget->seccion->nombre, $widget->id);
+                if (!$widget->seccion) continue;
+                $factory = new FactoryCompents($widget->seccion, $widget->id);
 
                 $componente = $factory();
 
-                if ($componente === false || $componente->DrawComponent() == false) continue;
-                $view[] = "<div id='" . str_slug($widget->seccion->nombre) . '-' . $widget->id .  "'>" . $componente->DrawComponent() . "</div>";
+                if ($componente === false) continue;
+                $html = $componente->DrawComponent();
+                if (!$html) continue;
+                if ($widget->seccion->codigo === 'hotel_booking') $hasBookingForm = true;
+                $view[] = "<div id='" . str_slug($widget->seccion->nombre) . '-' . $widget->id . "'>" . $html . "</div>";
 
                 // Traer los elementos de diseño del widget
                 $elements_design = WidgetsElementsDesign::where('widget_id', $widget->id)->first();
@@ -296,13 +248,15 @@ class PaginaController extends Controller
                 }
             }
         }
-        return view('web.index', compact('view', 'fonts', 'pagina', 'configuracion', 'links', 'estilos', 'scripts'));
+        $response = response()->view($pagina->template === 'hotel' ? 'web.hotel.page' : 'web.index', compact('view', 'fonts', 'pagina', 'configuracion', 'links', 'estilos', 'scripts'));
+        if ($hasBookingForm) $response->headers->set('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     public function edit($id)
     {
 
-        $pagina = Pagina::find($id);
+        $pagina = Pagina::findOrFail($id);
 
         if ($pagina) {
 
@@ -334,62 +288,31 @@ class PaginaController extends Controller
     public function update(Request $request, $id)
     {
 
-        $pagina = Pagina::find($id);
+        $this->validatePage($request);
+        $pagina = app(PageService::class)->save($request->all(), Pagina::findOrFail($id));
+        if ($request->hasFile('favicon')) app(PageService::class)->favicon($pagina, $request->file('favicon'));
+        return redirect()->back()->with('flash_message', 'Página actualizada correctamente.');
+    }
 
-        if ($pagina) {
-
-            $old_image = '';
-            if ($pagina->favicon != '') {
-                $old_image = $pagina->favicon;
-            }
-
-
-            if ($request->pagina_inicio) {
-                $principal = Pagina::where('pagina_inicio', true)->get()->first();
-                if ($principal && $principal->id != $id) {
-                    $principal->pagina_inicio = !$principal->pagina_inicio;
-                    $principal->save();
-                }
-            }
-
-            $pagina->fill($request->all());
-            $pagina->slug = "sitio-" . self::generar_slug($request->titulo);
-            $flag = $pagina->save();
-
-            if ($flag) {
-                if ($request->hasFile('favicon')) {
-
-                    $file = $request->file('favicon');
-                    $name = time() . $file->getClientOriginalName();
-
-                    $filename = "img/" . $name;
-                    $flag = file_put_contents($filename, file_get_contents($file->getRealPath()), LOCK_EX);
-
-                    if ($flag !== false) {
-
-                        if ($old_image != '') {
-                            if (file_exists($old_image)) {
-                                unlink($old_image);
-                            }
-                        }
-
-                        $pagina->fill(['favicon' => $filename])->save();
-                    }
-                }
-
-                return redirect()->back()->withInput($request->all())
-                    ->with('flash_message', "página actualizada correctamente");
-            } else {
-                return redirect()->back()->withInput($request->all())
-                    ->with('mensaje_error', "Error inesperado, la pagina no pudo ser almacenada intente nuevamente más tarde");
-            }
-        }
+    private function validatePage(Request $request)
+    {
+        $this->validate($request, array(
+            'titulo' => 'required|string|max:255',
+            'descripcion' => 'required|string|max:255',
+            'meta_description' => 'string|max:300',
+            'meta_keywords' => 'string|max:255',
+            'codigo_google_analitics' => 'regex:/^[A-Za-z0-9-]*$/|max:100',
+            'pagina_inicio' => 'required|boolean',
+            'estado' => 'required|in:Activa,Inactiva,Activo,Inactivo',
+            'template' => 'in:legacy,hotel',
+            'favicon' => 'mimes:png,jpg,jpeg,gif,webp,ico|max:1024',
+        ));
     }
 
     public function destroy($id)
     {
 
-        $pagina = Pagina::find($id);
+        $pagina = Pagina::findOrFail($id);
 
         if ($pagina->widgets->count() > 0) {
             return response()->json([
@@ -398,6 +321,7 @@ class PaginaController extends Controller
             ]);
         }
 
+        if ($pagina->pagina_inicio) return response()->json(array('status' => 'error', 'message' => 'Seleccione otra portada antes de eliminar esta página.'), 422);
         $flag = $pagina->delete();
 
         if ($flag) {
@@ -415,10 +339,10 @@ class PaginaController extends Controller
     public function eliminarSeccion($id)
     {
 
-        $widget = Widget::find($id);
+        $widget = Widget::findOrFail($id);
         if ($widget) {
 
-            $flag = $widget->delete();
+            $flag = app(WidgetService::class)->delete($widget);
 
             if ($flag) {
                 return response()->json([
@@ -441,21 +365,9 @@ class PaginaController extends Controller
 
     public function cambiarOrden($id, $orden)
     {
-        $widget = Widget::find($id);
-        /*$count = Widget::where('pagina_id', $widget->pagina_id)->count();
-        if ($orden > $count) {
-            $orden = $count;
-        }
-        
-        $existe = Widget::where([['pagina_id', $widget->pagina_id], ['orden', $orden]])->first();
-        
-        if ($existe != null) {
-            $existe->orden = $widget->orden;
-            $existe->save();
-        }*/
-
-        $widget->orden = $orden;
-
-        $widget->save();
+        $widget = Widget::findOrFail($id);
+        if (!ctype_digit((string)$orden) || (int)$orden < 1 || (int)$orden > 10000) abort(422);
+        app(WidgetService::class)->move($widget, (int)$orden);
+        return response()->json(array('ok' => true));
     }
 }

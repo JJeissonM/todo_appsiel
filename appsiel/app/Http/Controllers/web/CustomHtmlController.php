@@ -18,19 +18,30 @@ class CustomHtmlController extends Controller
     
     public function store(Request $request)
     {
-        $registro = CustomHtml::create( $request->all() );
+        $this->validateContent($request);
+        $registro = CustomHtml::create(array_merge(array('estilos'=>'','scripts'=>'','links'=>'','parametros'=>''), $request->only('contenido','estilos','scripts','links','parametros','widget_id')));
 
         return redirect( 'seccion/' . $request->widget_id . '?id=' . $request->url_id)->with('flash_message', 'Sección almacenada correctamente.');
     }
 
     public function update(Request $request, $id)
     {
-        $registro = CustomHtml::find( $id );
-        $registro->fill( $request->all() );
+        $registro = CustomHtml::findOrFail($id);
+        $this->validateContent($request, $id);
+        $registro->fill($request->only('contenido','estilos','scripts','links','parametros','widget_id'));
         $registro->save();
 
         return redirect( 'seccion/' . $request->widget_id . '?id=' . $request->url_id)->with('flash_message', 'Sección actualizada correctamente.');
 
+    }
+
+    private function validateContent(Request $request, $id = null)
+    {
+        $this->validate($request, array(
+            'widget_id' => 'required|integer|exists:pw_widget,id|unique:pw_custom_html,widget_id,' . ($id ?: 'NULL'),
+            'contenido' => 'required|string',
+            'estilos' => 'string', 'scripts' => 'string', 'links' => 'string', 'parametros' => 'string',
+        ));
     }
 
     public function formulario_campana( Request $request )

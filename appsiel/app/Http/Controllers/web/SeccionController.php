@@ -21,7 +21,7 @@ class SeccionController extends Controller
 
         if($widget)
         {
-            $factory = new FactoryCompents($widget->seccion->nombre,$widget->id);
+            $factory = new FactoryCompents($widget->seccion,$widget->id);
 
             $componente = $factory();
 

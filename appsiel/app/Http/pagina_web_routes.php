@@ -9,7 +9,7 @@ Route::get('pagina/administrar', 'web\PaginaController@admin');
 Route::get('pagina/addSeccion/{id}', 'web\PaginaController@addSeccion');
 Route::post('pagina/nuevaSeccion', 'web\PaginaController@nuevaSeccion');
 Route::delete('pagina/eliminarSeccion/{id}', 'web\PaginaController@eliminarSeccion');
-Route::get('pagina/cambiarorden/{id}/{orden}', 'web\PaginaController@cambiarOrden');
+Route::post('pagina/cambiarorden/{id}/{orden}', 'web\PaginaController@cambiarOrden');
 
 //navegacion 
 Route::resource('navegacion', 'web\NavegacionController');
@@ -256,3 +256,5 @@ Route::post('pagina_web/nube/ruta/upload', 'web\NubeController@upload')->name('n
 //Modal
 Route::post('modal/store', 'web\ModalController@store')->name('modal.store');
 Route::put('modal/updated/{id}', 'web\ModalController@updated')->name('modal.update');
+
+Route::match(array('GET','POST'), 'pagina_web/catalogos/{catalog}/{id}/eliminar', 'web\\CmsCatalogController@delete');

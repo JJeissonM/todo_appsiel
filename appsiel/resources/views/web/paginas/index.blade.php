@@ -113,7 +113,7 @@
                 return;
             }
             const url = '{{url('')}}/' + 'pagina/cambiarorden/' + id + '/' + orden;
-            axios.get(url).then(response => {
+            axios.post(url, {_token: '{{csrf_token()}}'}).then(response => {
                 const select = document.getElementById('paginas');
                 rellenarSelect(select);
             });

@@ -8,7 +8,11 @@
 
     <meta name="keywords" content="{{ $pagina->meta_keywords }}">
 
-    <title> {{ $pagina->descripcion }} </title>
+    <title>{{ $pagina->titulo }}</title>
+    <meta name="description" content="{{ $pagina->meta_description ?: $pagina->descripcion }}">
+    <link rel="canonical" href="{{ url($pagina->slug) }}">
+    <meta property="og:title" content="{{ $pagina->titulo }}">
+    <meta property="og:description" content="{{ $pagina->meta_description ?: $pagina->descripcion }}">
     <!-- Favicon -->
     <link rel="shortcut icon" type="image/icon" href="{{asset( $pagina->favicon )}}" />
     <meta property="og:image" content="{{asset( $pagina->favicon )}}" />
