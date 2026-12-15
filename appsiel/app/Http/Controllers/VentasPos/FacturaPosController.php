@@ -623,7 +623,7 @@ class FacturaPosController extends TransaccionController
         }
 
         if ($documento->creado_por != $user->email) {
-            abort(403, 'No tiene permiso para consultar esta factura POS.');
+            abort(403, 'No tiene permiso para consultar esta factura POS. La factura fue creada por otro usuario.');
         }
     }
 
