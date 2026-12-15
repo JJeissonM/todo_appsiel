@@ -2,6 +2,8 @@
 
 namespace App\FacturacionElectronica\Services;
 
+use App\Ventas\VtasDocEncabezado;
+use App\Ventas\VtasDocRegistro;
 use App\VentasPos\FacturaPos;
 use App\VentasPos\Services\TipService;
 use App\VentasPos\Services\DatafonoService;
@@ -68,6 +70,53 @@ class PosInvoiceChargesService
             'amount' => abs($net),
             'base_amount' => round(abs((float)$invoice->valor_total), 2)
         ];
+    }
+
+    /**
+     * Cargo global de la factura que debe reversar una nota crédito, o null.
+     * Lo lleva completo la nota que termina de devolver la factura, igual que el
+     * ajuste al peso y las bolsas; una devolución parcial no lo lleva.
+     *
+     * @param float|null $payable total con el que OSEI envió la factura a la DIAN
+     */
+    public function getOseiGlobalForCreditNote($note, $invoice, $payable)
+    {
+        $lines_total = (float)$invoice->valor_total;
+        // Sin el total, OSEI aún no aplica el cargo. Si es igual al de las líneas, la factura salió sin él.
+        if ($payable === null || abs((float)$payable - $lines_total) < 0.01) {
+            return null;
+        }
+        if (!$this->completesInvoiceReturn($note, $invoice)) {
+            return null;
+        }
+
+        $global = $this->getOseiGlobalAllowanceCharge($invoice);
+        if ($global === null) {
+            return null;
+        }
+
+        // OSEI redondea por línea: se compara por cercanía, no por igualdad.
+        $signed = $global['amount'] * ($global['type'] === 'discount' ? -1 : 1);
+        $sent_with_global = abs($payable - $lines_total - $signed) < abs($payable - $lines_total);
+
+        return $sent_with_global ? $global : null;
+    }
+
+    private function completesInvoiceReturn($note, $invoice)
+    {
+        foreach (VtasDocRegistro::where('vtas_doc_encabezado_id', $invoice->id)->get() as $line) {
+            if ((float)$line->cantidad_devuelta + 0.000001 < (float)$line->cantidad) {
+                return false;
+            }
+        }
+
+        // Al reenviar una nota parcial anterior, el cargo es de la última.
+        return !VtasDocEncabezado::where('core_empresa_id', $invoice->core_empresa_id)
+            ->where('ventas_doc_relacionado_id', $invoice->id)
+            ->where('core_tipo_transaccion_id', 53)
+            ->where('estado', '<>', 'Anulado')
+            ->where('id', '>', $note->id)
+            ->exists();
     }
 
     protected function findPosInvoice($invoice)

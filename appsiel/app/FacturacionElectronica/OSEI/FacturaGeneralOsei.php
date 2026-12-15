@@ -570,12 +570,7 @@ class FacturaGeneralOsei
         $endpointGetCufe = "https://osei.com.co/api/v1/invoices/get_cufe/{$prefixFE}/{$numberFE}/{$auth_token}";
 
         try {
-            $client = new \GuzzleHttp\Client([
-                'timeout' => 30,
-                'connect_timeout' => 10,
-            ]);
-
-            $response = $client->get($endpointGetCufe, [
+            $response = $this->clienteHttpCufe()->get($endpointGetCufe, [
                 'headers' => [
                     'Content-Type' => 'application/json',
                     'auth-token' => $auth_token,
@@ -635,7 +630,27 @@ class FacturaGeneralOsei
             ];
         }
 
-        return '{"actions": {"send_dian": ' . $send_dian . ',"send_email": ' . $send_email . ',"email": ' . $this->jsonString($lista_emails) . '},"credit_note": {' . $this->get_encabezado_nota_credito($auth_token, $invoice_id, $prefixFE, $numberFE, $billing_reference_issue_date) . ',"customer": ' . $this->get_datos_cliente() . ',"items": ' . $this->get_lineas_registros() . ',"charges": []},"aditional_info": ' . $this->get_aditional_info() . '}';
+        try {
+            $global = (new \App\FacturacionElectronica\Services\PosInvoiceChargesService())->getOseiGlobalForCreditNote(
+                $this->doc_encabezado, $factura_doc_encabezado, $response_dian['contenido']['payable_amount'] ?? null
+            );
+        } catch (\UnexpectedValueException $e) {
+            return [
+                'tipo' => 'mensaje_error',
+                'contenido' => 'No se pudo calcular el cargo global de la factura relacionada. ' . $e->getMessage()
+            ];
+        }
+        $global_json = $global === null ? '' : ',"global_allowance_charge": ' . json_encode($global, JSON_UNESCAPED_UNICODE);
+
+        return '{"actions": {"send_dian": ' . $send_dian . ',"send_email": ' . $send_email . ',"email": ' . $this->jsonString($lista_emails) . '},"credit_note": {' . $this->get_encabezado_nota_credito($auth_token, $invoice_id, $prefixFE, $numberFE, $billing_reference_issue_date) . ',"customer": ' . $this->get_datos_cliente() . ',"items": ' . $this->get_lineas_registros() . ',"charges": []' . $global_json . '},"aditional_info": ' . $this->get_aditional_info() . '}';
+    }
+
+    protected function clienteHttpCufe()
+    {
+        return new \GuzzleHttp\Client([
+            'timeout' => 30,
+            'connect_timeout' => 10,
+        ]);
     }
 
     public function get_aditional_info()
