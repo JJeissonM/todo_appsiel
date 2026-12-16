@@ -48,12 +48,12 @@
 	<div class="container-fluid">
 		<div class="marco_formulario">		    
 
-			<h4>Nuevo registro</h4>
+			<h4>{{ isset($registro) ? 'Editar orden de compra' : 'Nuevo registro' }}</h4>
 			<hr>
-			{{ Form::open([ 'url' => $form_create['url'], 'id'=>'form_create']) }}
+			{{ Form::open([ 'url' => $form_create['url'], 'id'=>'form_create', 'method' => isset($registro) ? 'PUT' : 'POST']) }}
 				<?php
 				  if (count($form_create['campos'])>0) {
-				  	$url = htmlspecialchars($_SERVER['HTTP_REFERER']);
+                $url = isset($registro) ? url('orden_compra/'.$registro->id.'?id=9&id_modelo=177&id_transaccion=6') : (isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : url('/'));
 				  	echo '<div class="row" style="margin: 5px;">'.Form::bsButtonsForm2($url).'</div>';
 				  }else{
 				  	echo "<p>El modelo no tiene campos asociados.</p>";
@@ -62,16 +62,19 @@
 
 				{{ VistaController::campos_dos_colummnas($form_create['campos']) }}
 
-				{{ Form::hidden('url_id', Input::get('id'), ['id'=>'url_id']) }}
+				@if(isset($registro))
+                    {{ Form::hidden('orden_version', $orden_version) }}
+                @endif
+                {{ Form::hidden('url_id', Input::get('id'), ['id'=>'url_id']) }}
 				{{ Form::hidden('url_id_modelo', Input::get('id_modelo'), ['id'=>'url_id_modelo']) }}
 				{{ Form::hidden('url_id_transaccion', Input::get('id_transaccion'), ['id'=>'url_id_transaccion'] ) }}
 
-				<input type="hidden" name="proveedor_id" id="proveedor_id" value="" required="required">
-				<input type="hidden" name="clase_proveedor_id" id="clase_proveedor_id" value="" required="required">
+				<input type="hidden" name="proveedor_id" id="proveedor_id" value="{{ isset($registro) ? $registro->proveedor_id : '' }}" required="required">
+				<input type="hidden" name="clase_proveedor_id" id="clase_proveedor_id" value="{{ isset($registro) ? $proveedor_edicion->clase_proveedor_id : '' }}" required="required">
 
 
-				<input type="hidden" name="core_tercero_id" id="core_tercero_id" value="" required="required">
-				<input type="hidden" name="liquida_impuestos" id="liquida_impuestos" value="" required="required">
+				<input type="hidden" name="core_tercero_id" id="core_tercero_id" value="{{ isset($registro) ? $registro->core_tercero_id : '' }}" required="required">
+				<input type="hidden" name="liquida_impuestos" id="liquida_impuestos" value="{{ isset($registro) ? $proveedor_edicion->liquida_impuestos : '' }}" required="required">
 				<input type="hidden" name="lineas_registros" id="lineas_registros" value="0">
 
 				<input type="hidden" name="tipo_transaccion"  id="tipo_transaccion" value="factura_directa">
@@ -142,8 +145,10 @@
 			checkCookie();
 
 
+            @if(!isset($registro))
 			$('#fecha').val( get_fecha_hoy() );
 			$('#fecha_recepcion').val( get_fecha_hoy() );
+            @endif
 
 			//$('#fecha_vencimiento').attr( 'readonly','readonly' );
 
@@ -243,7 +248,7 @@
 			    	// Si la longitud es menor a tres, todavía no busca
 				    if ( $(this).val().length < 2 ) { return false; }
 
-			    	var url = '../compras_consultar_proveedores';
+                var url = '{{ url('compras_consultar_proveedores') }}';
 
 					$.get( url, { texto_busqueda: $(this).val(), campo_busqueda: campo_busqueda, url_id: $('#url_id').val() } )
 						.done(function( data ) {
@@ -310,7 +315,8 @@
 			var ya_esta;
 			function validar_documento_proveedor()
 			{
-				url = '../compras_validar_documento_proveedor';
+                if ($('#url_id_transaccion').val() == 6) return false;
+				url = '{{ url('compras_validar_documento_proveedor') }}';
 				$.get( url, { proveedor_id: $('#proveedor_id').val(), doc_proveedor_prefijo: $('#doc_proveedor_prefijo').val(), doc_proveedor_consecutivo: $('#doc_proveedor_consecutivo').val() } )
 					.done(function( data ) {
 
@@ -406,7 +412,7 @@
 				    	terminar = 0;
 
 				    	// Realizar consulta y mostar sugerencias
-				    	var url = '../inv_consultar_productos';
+                var url = '{{ url('inv_consultar_productos') }}';
 
 						var url_id = $('#url_id').val();
 
@@ -648,7 +654,7 @@
             function consultar_existencia(bodega_id, producto_id)
             {
             	$('#div_cargando').show();
-            	var url = '../compras_consultar_existencia_producto';
+                var url = '{{ url('compras_consultar_existencia_producto') }}';
 
 				$.get( url, { transaccion_id: $('#core_tipo_transaccion_id').val(), liquida_impuestos: $('#liquida_impuestos').val(), bodega_id: bodega_id, producto_id: producto_id, fecha: $('#fecha').val(), proveedor_id: $('#proveedor_id').val() } )
 					.done(function( respuesta ) {
@@ -712,9 +718,19 @@
 			}
 
 
+            $('#btn_agregar_nueva_linea').removeAttr('onclick').on('click', function(event) {
+                event.preventDefault(); agregar_nueva_linea();
+            });
 			var numero_linea = 1;
 			function agregar_nueva_linea()
-			{
+            {
+                cantidad = Number($('#cantidad').val());
+                precio_unitario = Number($('#precio_unitario').val());
+                tasa_descuento = Number($('#tasa_descuento').val());
+                if (!inv_producto_id || !isFinite(cantidad) || cantidad <= 0 || !isFinite(precio_unitario) || precio_unitario < 0 || !isFinite(tasa_descuento) || tasa_descuento < 0 || tasa_descuento > 100) {
+                    alert('Revise el producto, cantidad, precio y descuento de la línea.'); return false;
+                }
+                calcular_valor_descuento(); calcular_impuestos();
 				if ( !calcular_precio_total() )
 				{
 					return false;
@@ -764,109 +780,80 @@
 			// Debe ser complatible con las columnas de la tabla de ingreso de registros
 			function generar_string_celdas( fila )
 			{
-				var celdas = [];
-				var num_celda = 0;
-				
-				celdas[ num_celda ] = '<td style="display: none;"><div class="inv_motivo_id">'+ fila.find('.inv_motivo_id').html() +'</div></td>';
-				
-				num_celda++;
+                var datos = {
+                    inv_motivo_id: 11, inv_bodega_id: $('#inv_bodega_id').val(), inv_producto_id: inv_producto_id,
+                    costo_unitario: costo_unitario, precio_unitario: precio_unitario,
+                    base_impuesto: Math.round(precio_total / (1 + tasa_impuesto / 100) * 100) / 100, tasa_impuesto: tasa_impuesto,
+                    valor_impuesto: precio_total - Math.round(precio_total / (1 + tasa_impuesto / 100) * 100) / 100, cantidad: cantidad,
+                    costo_total: costo_unitario * cantidad, precio_total: precio_total,
+                    tasa_descuento: tasa_descuento, valor_total_descuento: Math.round(valor_total_descuento * 100) / 100
+                };
+                var columnas = {!! json_encode($tabla->datos['columnas']) !!};
+                var visibles = [' ', $('#inv_producto_id').val(), $('#inv_motivo_id option:selected').text(),
+                    $('#existencia_actual').val(), cantidad, '$ ' + new Intl.NumberFormat('de-DE').format(precio_unitario),
+                    tasa_descuento + '%', '$ ' + new Intl.NumberFormat('de-DE').format(valor_total_descuento),
+                    tasa_impuesto + '%', '$ ' + new Intl.NumberFormat('de-DE').format(precio_total)];
+                var indice = 0;
+                var filaNueva = $('<tr>');
+                columnas.forEach(function(columna) {
+                    var celda = $('<td>');
+                    if (columna.name) {
+                        celda.hide().append($('<div>').addClass(columna.name).text(datos[columna.name] || 0));
+                    } else if (indice < visibles.length) {
+                        celda.text(visibles[indice++]);
+                    } else {
+                        celda.append('<button type="button" class="btn btn-default btn-xs btn_editar_linea" title="Editar"><i class="fa fa-pencil"></i></button> ' +
+                            '<button type="button" class="btn btn-danger btn-xs btn_eliminar" title="Eliminar"><i class="fa fa-trash"></i></button>');
+                    }
+                    filaNueva.append(celda);
+                });
+                return filaNueva.html();
+            }
 
-				celdas[ num_celda ] = '<td style="display: none;"><div class="inv_bodega_id">'+ $('#inv_bodega_id').val() +'</div></td>';
-				
-				num_celda++;
+            $(document).on('click', '.btn_editar_linea', function() {
+                var fila = $(this).closest('tr');
+                if (inv_producto_id > 0) { alert('Termine de agregar la línea actual.'); return; }
+                inv_producto_id = parseInt(fila.find('.inv_producto_id').text(), 10);
+                $('#inv_producto_id').val(fila.children('td').filter(function() { return $(this).css('display') !== 'none'; }).eq(1).text());
+                cantidad = parseFloat(fila.find('.cantidad').text());
+                precio_unitario = parseFloat(fila.find('.precio_unitario').text());
+                tasa_descuento = parseFloat(fila.find('.tasa_descuento').text());
+                tasa_impuesto = parseFloat(fila.find('.tasa_impuesto').text());
+                $('#cantidad').prop('disabled', false).val(cantidad);
+                $('#precio_unitario').val(precio_unitario);
+                $('#tasa_descuento').val(tasa_descuento);
+                $('#tasa_impuesto').val(tasa_impuesto + '%');
+                calcular_valor_descuento(); calcular_impuestos(); calcular_precio_total();
+                fila.remove(); hay_productos--;
+                $('#numero_lineas').text(hay_productos); calcular_totales();
+                $('#cantidad').focus();
+            });
 
-				celdas[ num_celda ] = '<td style="display: none;"><div class="inv_producto_id">'+ inv_producto_id +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="costo_unitario">'+ costo_unitario +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="precio_unitario">'+ precio_unitario +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="base_impuesto">'+ base_impuesto_unitario * cantidad +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="tasa_impuesto">'+ tasa_impuesto +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="valor_impuesto">'+ valor_impuesto_unitario * cantidad +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="cantidad">'+ cantidad +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="costo_total">'+ costo_unitario * cantidad +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="precio_total">'+ precio_total +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="tasa_descuento">'+ tasa_descuento +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td style="display: none;"><div class="valor_total_descuento">'+ valor_total_descuento +'</div></td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td> &nbsp; </td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td> <span style="background-color:#F7B2A3;">'+ inv_producto_id + "</span> " + $('#inv_producto_id').val() + '</td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td>'+ $('#inv_motivo_id option:selected').text() + '</td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td> '+ $('#existencia_actual').val() + '</td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td>'+ cantidad + ' </td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td> '+ '$ ' + new Intl.NumberFormat("de-DE").format( precio_unitario ) + '</td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td>'+ tasa_descuento + '% </td>';
-				
-				num_celda++;
-				// ¿se va  amostrar valor del descuento?
-				celdas[ num_celda ] = '<td> '+ '$ ' + new Intl.NumberFormat("de-DE").format( valor_total_descuento.toFixed(2) ) + '</td>';
-				
-				num_celda++;
-
-				celdas[ num_celda ] = '<td>'+ $('#tasa_impuesto').val() + '</td>';
-				
-				num_celda++;
-
-				var btn_borrar = "<button type='button' class='btn btn-danger btn-xs btn_eliminar'><i class='fa fa-btn fa-trash'></i></button>";
-				celdas[ num_celda ] = '<td> '+ '$ ' + new Intl.NumberFormat("de-DE").format( precio_total.toFixed(2) ) + ' </td><td>' + btn_borrar + '</td>';
-
-				var cantidad_celdas = celdas.length;
-				var string_celdas = '';
-				for (var i = 0; i < cantidad_celdas; i++)
-				{
-					string_celdas = string_celdas + celdas[i];
-				}
-
-				return string_celdas;
-			}
+            @if(isset($registro))
+                dias_plazo = Math.max(0, Math.round((new Date($('#fecha_vencimiento').val()) - new Date($('#fecha').val())) / 86400000));
+                $('#proveedor_input').val({!! json_encode($registro->proveedor->tercero->get_label_to_show(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!});
+                $('#inv_bodega_id').val({{ (int)$proveedor_edicion->inv_bodega_id }});
+                $('#core_tipo_doc_app_id').prop('disabled', true);
+                var lineasIniciales = {!! json_encode($lineas_edicion, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!};
+                lineasIniciales.forEach(function(linea) {
+                    inv_producto_id = linea.inv_producto_id;
+                    cantidad = parseFloat(linea.cantidad);
+                    tasa_impuesto = parseFloat(linea.tasa_impuesto);
+                    tasa_descuento = parseFloat(linea.tasa_descuento || 0);
+                    // Algunas órdenes antiguas almacenaron el precio neto como precio unitario.
+                    precio_unitario = parseFloat(linea.precio_unitario);
+                    var totalGuardado = parseFloat(linea.precio_total);
+                    if (Math.abs(Math.round(precio_unitario * cantidad * (1 - tasa_descuento / 100) * 100) / 100 - totalGuardado) > 0.005) {
+                        precio_unitario = (totalGuardado + parseFloat(linea.valor_total_descuento || 0)) / cantidad;
+                    }
+                    $('#inv_producto_id').val(linea.item ? linea.item.descripcion : linea.inv_producto_id);
+                    $('#existencia_actual').val('');
+                    calcular_valor_descuento(); calcular_impuestos(); calcular_precio_total();
+                    $('#ingreso_registros tbody').append('<tr class="linea_registro">' + generar_string_celdas($('#linea_ingreso_default')) + '</tr>');
+                    hay_productos++;
+                });
+                $('#numero_lineas').text(hay_productos); calcular_totales(); reset_linea_ingreso_default();
+            @endif
 
 			/*
 			** Al eliminar una fila
@@ -891,6 +878,12 @@
 				reset_linea_ingreso_default();
 
 			});
+
+            $('#cantidad, #precio_unitario, #tasa_descuento').on('input change', function() {
+                cantidad = Number($('#cantidad').val()); precio_unitario = Number($('#precio_unitario').val());
+                tasa_descuento = Number($('#tasa_descuento').val());
+                calcular_valor_descuento(); calcular_impuestos(); calcular_precio_total();
+            });
 
 			// GUARDAR EL FORMULARIO
 			$('#btn_guardar').click(function(event){
@@ -938,7 +931,7 @@
 
 			function validar_todo()
 			{
-				if ( validar_documento_proveedor() ) { return false; }
+                if (inv_producto_id > 0) { alert('Agregue la línea en edición antes de guardar.'); return false; }
 				
 				if ( !validar_requeridos() ) { return false; }
 
@@ -984,6 +977,7 @@
 
 			function reset_tabla_ingreso()
 			{
+                hay_productos = 0; $('#numero_lineas').text(0);
 				$('.linea_registro').each(function( ){
 					$(this).remove();
 				});
@@ -1036,16 +1030,16 @@
 				$('#inv_producto_id').select();
 				$("[data-toggle='tooltip']").tooltip('show');
 
-				producto_id = 0; precio_total = 0; costo_total = 0; base_impuesto_total = 0; valor_impuesto_total = 0; tasa_impuesto = 0; tasa_descuento = 0; valor_total_descuento = 0; cantidad = 0; costo_unitario = 0; precio_unitario = 0; base_impuesto_unitario = 0; valor_impuesto_unitario = 0; valor_unitario_descuento = 0;
+				producto_id = 0; inv_producto_id = 0; precio_total = 0; costo_total = 0; base_impuesto_total = 0; valor_impuesto_total = 0; tasa_impuesto = 0; tasa_descuento = 0; valor_total_descuento = 0; cantidad = 0; costo_unitario = 0; precio_unitario = 0; base_impuesto_unitario = 0; valor_impuesto_unitario = 0; valor_unitario_descuento = 0;
 			}
 
 			function calcular_precio_total()
 			{
-				precio_total = (precio_unitario - valor_unitario_descuento) * cantidad;
+				precio_total = Math.round((precio_unitario - valor_unitario_descuento) * cantidad * 100) / 100;
 				
 				$('#precio_total').val(0);
 
-				if( $.isNumeric( precio_total ) && precio_total > 0 )
+				if( $.isNumeric( precio_total ) && precio_total >= 0 )
 				{
 					$('#precio_total').val( precio_total );
 					return true;
@@ -1126,7 +1120,7 @@
 			function consultar_entradas_pendientes()
 			{
 				$('#div_entradas_pendientes').hide();
-				url = '../compras_consultar_entradas_pendientes';
+				url = '{{ url('compras_consultar_entradas_pendientes') }}';
 				$.get( url, { core_tercero_id: $('#core_tercero_id').val() } )
 					.done(function( data ) {
 						if ( data != 'sin_registros')
@@ -1204,7 +1198,7 @@
             	// Se escogen los campos de la fila ingresada
 				var fila = $('#linea_ingreso_default');
 
-                var url = '../inv_validacion_saldo_movimientos_posteriores/' + $('#inv_bodega_id').val() + '/' + inv_producto_id + '/' + $('#fecha').val() + '/' + cantidad + '/' + $('#existencia_actual').val() + '/salida';
+                var url = '{{ url('inv_validacion_saldo_movimientos_posteriores') }}/' + $('#inv_bodega_id').val() + '/' + inv_producto_id + '/' + $('#fecha').val() + '/' + cantidad + '/' + $('#existencia_actual').val() + '/salida';
 
                 $.get( url )
                     .done( function( data ) {

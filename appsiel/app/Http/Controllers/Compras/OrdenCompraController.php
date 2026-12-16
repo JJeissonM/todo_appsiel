@@ -135,8 +135,50 @@ class OrdenCompraController extends TransaccionController
 
 
 
+    public function edit($id)
+    {
+        $service = new \App\Compras\Services\EdicionOrdenCompraService();
+        $registro = $service->buscar($id);
+        if ($motivo = $service->motivoBloqueo($registro)) abort(409, $motivo);
+        $this->set_variables_globales();
+        abort_unless($this->transaccion && (int)$this->transaccion->id === 6 && $this->modelo && (int)$this->modelo->id === 177, 404);
+        $campos = \App\Http\Controllers\Sistema\ModeloController::get_campos_modelo($this->modelo, $registro, 'edit');
+        foreach ($campos as &$campo) {
+            if (in_array($campo['name'], ['fecha', 'fecha_recepcion', 'fecha_vencimiento', 'forma_pago', 'proveedor_input', 'descripcion', 'comprador_id'])) {
+                unset($campo['atributos']['disabled']);
+                if (isset($campo['atributos']['style']) && $campo['atributos']['style'] === 'background-color:#FBFBFB;') {
+                    unset($campo['atributos']['style']);
+                }
+            }
+        }
+        unset($campo);
+        $form_create = ['url' => 'orden_compra/' . $id . $this->variables_url, 'campos' => $campos];
+        $miga_pan = $this->get_array_miga_pan($this->app, $this->modelo, 'Modificar orden de compra');
+        $tabla = new TablaIngresoLineaRegistros(ComprasTransaccion::get_datos_tabla_ingreso_lineas_registros($this->transaccion, ['11-entrada' => 'Compras nacionales']));
+        $proveedor_edicion = Proveedor::findOrFail($registro->proveedor_id);
+        $lineas_edicion = ComprasDocRegistro::where('compras_doc_encabezado_id', $id)->with('item')->orderBy('id')->get();
+        $orden_version = $service->version($registro);
+        return view('compras.orden_compras.create', compact('registro', 'form_create', 'miga_pan', 'tabla', 'proveedor_edicion', 'lineas_edicion', 'orden_version'));
+    }
+
+    public function update(Request $request, $id)
+    {
+        $this->validate($request, [
+            'fecha' => 'required|date_format:Y-m-d', 'fecha_recepcion' => 'required|date_format:Y-m-d',
+            'fecha_vencimiento' => 'required|date_format:Y-m-d', 'forma_pago' => 'required|in:contado,credito',
+            'proveedor_id' => 'required|integer', 'orden_version' => 'required', 'lineas_registros' => 'required|json',
+        ]);
+        (new \App\Compras\Services\EdicionOrdenCompraService())->actualizar($id, $request);
+        return redirect('orden_compra/' . $id . '?id=9&id_modelo=177&id_transaccion=6')
+            ->with('flash_message', 'Orden de compra actualizada correctamente.');
+    }
+
     public function show($id)
     {
+        $service = new \App\Compras\Services\EdicionOrdenCompraService();
+        $orden = $service->buscar($id);
+        $puede_editar = !$service->motivoBloqueo($orden);
+        $orden_version = $service->version($orden);
         $this->set_variables_globales();
         $botones_anterior_siguiente = new BotonesAnteriorSiguiente($this->transaccion, $id);
         $doc_encabezado = ComprasDocEncabezado::get_registro_impresion($id);
@@ -153,7 +195,7 @@ class OrdenCompraController extends TransaccionController
         $url_crear = $this->modelo->url_crear . $this->variables_url;
         $proveedor = Proveedor::find($doc_encabezado->proveedor_id);
         $vista = 'compras.orden_compras.show';
-        return view($vista, compact('id', 'entrada', 'proveedor', 'docs_relacionados', 'botones_anterior_siguiente', 'documento_vista', 'id_transaccion', 'miga_pan', 'doc_encabezado', 'doc_registros', 'empresa', 'url_crear'));
+        return view($vista, compact('orden_version', 'puede_editar', 'id', 'entrada', 'proveedor', 'docs_relacionados', 'botones_anterior_siguiente', 'documento_vista', 'id_transaccion', 'miga_pan', 'doc_encabezado', 'doc_registros', 'empresa', 'url_crear'));
     }
 
 
@@ -162,33 +204,39 @@ class OrdenCompraController extends TransaccionController
     */
     public function entrada_almacen(Request $request)
     {
-        //Modifico la orden
-        $orden = OrdenCompra::find($request->orden_compra_id);
-        $orden->estado = "Cumplida";
-        // Llamar a los parámetros del archivo de configuración
-        $parametros = config('compras');
+        return DB::transaction(function () use ($request) {
+            $service = new \App\Compras\Services\EdicionOrdenCompraService();
+            $orden = $service->buscar($request->orden_compra_id, true);
+            if ($motivo = $service->motivoBloqueo($orden)) abort(409, $motivo);
+            if (!hash_equals($service->version($orden), (string)$request->orden_version)) {
+                abort(409, 'La orden cambió. Recargue el documento antes de crear la entrada.');
+            }
+            $orden->estado = "Cumplida";
+            // Llamar a los parámetros del archivo de configuración
+            $parametros = config('compras');
 
-        // Modelo del encabezado del documento
-        $ea_modelo_id = $parametros['ea_modelo_id'];
-        $ea_tipo_transaccion_id = $parametros['ea_tipo_transaccion_id'];
-        $ea_tipo_doc_app_id = $parametros['ea_tipo_doc_app_id'];
+            // Modelo del encabezado del documento
+            $ea_modelo_id = $parametros['ea_modelo_id'];
+            $ea_tipo_transaccion_id = $parametros['ea_tipo_transaccion_id'];
+            $ea_tipo_doc_app_id = $parametros['ea_tipo_doc_app_id'];
 
-        $lineas_registros = json_decode($request->lineas_registros);
+            $lineas_registros = json_decode($request->lineas_registros);
         
-        $request['core_tipo_transaccion_id'] = $ea_tipo_transaccion_id;
-        $request['core_tipo_doc_app_id'] = $ea_tipo_doc_app_id;
-        $request['estado'] = 'Pendiente';
-        $request['core_empresa_id'] = $orden->core_empresa_id;
-        $request['consecutivo'] = "";
-        $request['core_tercero_id'] = $orden->core_tercero_id;
-        $request['descripcion'] = $orden->descripcion;
-        $hoy = getdate();
-        $request['fecha'] = $hoy['year'] . "-" . $hoy['mon'] . "-" . $hoy['mday'];
+            $request['core_tipo_transaccion_id'] = $ea_tipo_transaccion_id;
+            $request['core_tipo_doc_app_id'] = $ea_tipo_doc_app_id;
+            $request['estado'] = 'Pendiente';
+            $request['core_empresa_id'] = $orden->core_empresa_id;
+            $request['consecutivo'] = "";
+            $request['core_tercero_id'] = $orden->core_tercero_id;
+            $request['descripcion'] = $orden->descripcion;
+            $hoy = getdate();
+            $request['fecha'] = $hoy['year'] . "-" . $hoy['mon'] . "-" . $hoy['mday'];
         
-        $entrada_almacen_id = InventarioController::crear_documento($request, $lineas_registros, $ea_modelo_id);
-        $orden->entrada_almacen_id = $entrada_almacen_id;
-        $orden->save();
+            $entrada_almacen_id = InventarioController::crear_documento($request, $lineas_registros, $ea_modelo_id);
+            $orden->entrada_almacen_id = $entrada_almacen_id;
+            $orden->save();
         
-        return redirect('inventarios/' . $entrada_almacen_id . '?id=' . $request->url_id . '&id_modelo=' . $ea_modelo_id . '&id_transaccion=' . $ea_tipo_transaccion_id);
+            return redirect('inventarios/' . $entrada_almacen_id . '?id=' . $request->url_id . '&id_modelo=' . $ea_modelo_id . '&id_transaccion=' . $ea_tipo_transaccion_id);
+        });
     }
 }

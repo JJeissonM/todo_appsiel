@@ -10,6 +10,9 @@
 @extends('transaccion.show')
 
 @section('botones_acciones')
+	@if($puede_editar)
+		{{ Form::bsBtnEdit2('orden_compra/'.$id.'/edit'.$variables_url, 'Editar') }}
+	@endif
 	@if($doc_encabezado->estado != 'Anulado' && $doc_encabezado->estado=='Pendiente')		
 		<button class="btn-gmail" id="btn_anular" title="Anular"><i class="fa fa-close"></i></button>
 		
@@ -92,6 +95,7 @@ Formato: {{ Form::select('formato_impresion_id',['estandar'=>'Estándar','pos'=>
 	<!-- <form id="entrada_almacen" action="{ {route('almacen.entrada')}}" method="post"> -->
 	{{ Form::open( [ 'url' => 'orden_compra/entrada_almacen?id=9&id_modelo=165&id_transaccion=35', 'id' => 'entrada_almacen', 'files' => true ] ) }}
 		{{ csrf_field() }}
+        {{ Form::hidden('orden_version', $orden_version) }}
 		<input type="hidden" name="orden_compra_id" value="{{$doc_encabezado->id}}" />
 		<input type="hidden" name="lineas_registros" id="lineas_registros" />
 		<input type="hidden" name="url_id" value="{{Input::get('id')}}" />
@@ -115,13 +119,13 @@ Formato: {{ Form::select('formato_impresion_id',['estandar'=>'Estándar','pos'=>
 						<td class="text-center"> {{ $linea->producto_id }} </td>
 						<td> {{ $linea->item->get_value_to_show(true) }} </td>
 						@if($doc_encabezado->estado=='Cumplida')
-							<td class="text-right"> $ {{$linea->precio_unitario}}</td>
+							<td class="text-right"> $ {{ $linea->cantidad > 0 ? $linea->precio_total / $linea->cantidad : 0 }}</td>
 							<td class="text-center"> {{$linea->tasa_impuesto}} %</td>
 							<td class="text-center"> {{$linea->cantidad}}</td>
 							<td class="text-right"> $ {{$linea->precio_total}}</td>
 						@else
 							<td> 
-								<input class="preciou" type="text" onkeyup="calcular(this.id)" id="preciou{{$linea->id}}" value="{{$linea->precio_unitario}}" style="width: 100%" name="dpreciounitario_{{$linea->id}}" />
+								<input class="preciou" type="text" onkeyup="calcular(this.id)" id="preciou{{$linea->id}}" value="{{ $linea->cantidad > 0 ? $linea->precio_total / $linea->cantidad : 0 }}" style="width: 100%" name="dpreciounitario_{{$linea->id}}" />
 							</td>
 							<td>
 								<input readonly class="imp" type="text" onkeyup="calcular(this.id)" id="imp{{$linea->id}}" value="{{$linea->tasa_impuesto}}" style="width: 100%" name="dimpuesto_{{$linea->id}}" />
@@ -369,10 +373,10 @@ Formato: {{ Form::select('formato_impresion_id',['estandar'=>'Estándar','pos'=>
 				var cantidad = $("input:text[name=dcantidad_" + id + "]").val();
 				var costo_unitario = parseFloat(precio_unitario) / (1 + (parseFloat(value.tasa_impuesto) / 100));
 				o['costo_unitario'] = costo_unitario;
-				o['precio_unitario'] = value.precio_unitario;
+				o['precio_unitario'] = parseFloat(precio_unitario);
 				o['base_impuesto'] = costo_unitario * cantidad;
 				o['tasa_impuesto'] = value.tasa_impuesto;
-				o['valor_impuesto'] = parseFloat(precio_unitario) - parseFloat(costo_unitario);
+				o['valor_impuesto'] = (parseFloat(precio_unitario) - parseFloat(costo_unitario)) * cantidad;
 				o['cantidad'] = cantidad;
 				o['costo_total'] = parseFloat(cantidad) * parseFloat(costo_unitario);
 				o['precio_total'] = parseFloat(cantidad) * parseFloat(precio_unitario);
