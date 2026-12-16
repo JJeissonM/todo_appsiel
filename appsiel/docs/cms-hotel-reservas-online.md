@@ -1,5 +1,8 @@
 # Gestor de contenidos y reservas hoteleras
 
+Para el trabajo diario de administradores y recepción, consulta la
+[Guía de operación de Página Web](pagina-web-guia-operacion.md).
+
 ## Alcance
 
 Página Web continúa siendo el CMS de Appsiel. El catálogo de tipos de bloque vive en

@@ -28,11 +28,11 @@ class NavegacionController extends Controller
         $nav = Navegacion::all()->first();
         $variables_url = '?id=' . Input::get('id');
         $iconos = Icon::all();
-        $fuentes = Configuracionfuente::all();
-        $fonts = null;
+        $fuentes = Configuracionfuente::with('fuente')->get();
+        $fonts = [];
         if (count($fuentes) > 0) {
             foreach ($fuentes as $f) {
-                $fonts[$f->id] = $f->fuente->font;
+                if ($f->fuente) $fonts[$f->id] = $f->fuente->font;
             }
         }
         return view('web.navegacion.navegacion', compact('miga_pan', 'fonts', 'nav', 'paginas', 'variables_url', 'iconos'));

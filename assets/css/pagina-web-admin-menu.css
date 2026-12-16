@@ -1,0 +1,217 @@
+/* Adaptación del menú compartido de Appsiel a Bootstrap 4 del administrador CMS. */
+@font-face {
+    font-family: 'AppsielCmsMenu';
+    src: url('../../fonts/Gotham-Narrow-Medium/Gotham-Narrow-Medium.woff') format('woff');
+    font-style: normal;
+    font-weight: normal;
+    font-display: swap;
+}
+
+body.cms-admin-layout {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.cms-admin-navigation {
+    font-family: 'AppsielCmsMenu', sans-serif;
+    font-size: 14px;
+    line-height: 1.846;
+}
+
+.cms-admin-navigation .navbar {
+    display: block;
+    min-height: 64px;
+    margin: 0 0 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+}
+
+.cms-admin-navigation .navbar > .container-fluid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 0 15px;
+}
+
+.cms-admin-navigation .navbar-header {
+    flex: 0 0 auto;
+}
+
+.cms-admin-navigation .navbar-brand {
+    display: block;
+    margin: 0 15px 0 -15px;
+    padding: 5px 15px 0;
+    line-height: 23px;
+}
+
+.cms-admin-navigation .navbar-brand img {
+    display: block;
+    width: 180px;
+    height: 50px;
+    max-width: none;
+    object-fit: contain;
+}
+
+.cms-admin-navigation .navbar-collapse {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0;
+}
+
+.cms-admin-navigation .navbar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cms-admin-navigation .navbar-nav > li {
+    list-style: none;
+    position: relative;
+    margin: 0;
+}
+
+.cms-admin-navigation .navbar-nav > li > a {
+    display: block;
+    padding: 20px 15px;
+    color: #fff;
+    font: inherit;
+    line-height: 23px;
+    text-transform: none;
+    text-decoration: none;
+}
+
+.cms-admin-navigation .navbar-nav > li:hover,
+.cms-admin-navigation .navbar-nav > li.show,
+.cms-admin-navigation .navbar-nav > li > a:focus-visible {
+    background: #42a3dc;
+}
+
+.cms-admin-navigation a:focus-visible,
+.cms-admin-navigation button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -3px;
+}
+
+.cms-admin-navigation .dropdown-menu {
+    min-width: 200px;
+    margin: 0;
+    padding: 5px 0;
+    border: 0;
+    border-radius: 0;
+    background: #42a3dc;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
+    font: inherit;
+    z-index: 1050;
+}
+
+.cms-admin-navigation .dropdown-menu li {
+    list-style: none;
+}
+
+.cms-admin-navigation .dropdown-menu a {
+    display: block;
+    padding: 8px 20px;
+    color: #fff;
+    text-decoration: none;
+    white-space: normal;
+}
+
+.cms-admin-navigation .dropdown-menu a:hover,
+.cms-admin-navigation .dropdown-menu a:focus-visible {
+    background: linear-gradient(to bottom, #574696, #8871da);
+}
+
+.cms-admin-navigation .dropdown-toggle::after {
+    display: none;
+}
+
+.cms-admin-navigation .caret {
+    display: inline-block;
+    margin-left: 3px;
+    vertical-align: middle;
+    border-top: 4px solid;
+    border-right: 4px solid transparent;
+    border-left: 4px solid transparent;
+}
+
+.cms-admin-navigation .navbar-toggle {
+    display: none;
+}
+
+@media (min-width: 992px) {
+    .cms-admin-navigation .navbar-collapse.collapse {
+        display: flex !important;
+        align-items: flex-start;
+    }
+
+    .cms-admin-navigation .navbar-collapse > .navbar-nav:first-child {
+        flex: 1 1 0;
+    }
+
+    .cms-admin-navigation .navbar-right {
+        flex: 0 0 auto;
+        margin-left: auto;
+    }
+
+    .cms-admin-navigation .navbar-right .dropdown-menu {
+        right: 0;
+        left: auto;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .cms-admin-navigation .navbar-header {
+        display: flex;
+        flex-direction: row-reverse;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        min-height: 64px;
+    }
+
+    .cms-admin-navigation .navbar-toggle {
+        display: block;
+        padding: 9px 10px;
+        border: 1px solid rgba(255, 255, 255, .45);
+        border-radius: 4px;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .cms-admin-navigation .icon-bar {
+        display: block;
+        width: 22px;
+        height: 2px;
+        background: #fff;
+    }
+
+    .cms-admin-navigation .icon-bar + .icon-bar {
+        margin-top: 4px;
+    }
+
+    .cms-admin-navigation .navbar-collapse {
+        flex: 0 0 100%;
+        width: 100%;
+    }
+
+    .cms-admin-navigation .navbar-nav {
+        flex-direction: column;
+    }
+
+    .cms-admin-navigation .navbar-nav > li > a {
+        padding: 10px 15px;
+    }
+
+    .cms-admin-navigation .dropdown-menu {
+        position: static !important;
+        transform: none !important;
+        float: none;
+        width: 100%;
+        box-shadow: none;
+    }
+}

@@ -64,7 +64,7 @@ if (is_null($nav)) {
         $clase_header = 'no-fixed';
     }
 
-    if(!is_null($nav->configuracionfuente)){
+    if(!is_null($nav->configuracionfuente) && !is_null($nav->configuracionfuente->fuente)){
         $fontfamily = $nav->configuracionfuente->fuente->font;
     }else {
         $fontfamily = 'sans-serif';
@@ -163,15 +163,15 @@ if (is_null($nav)) {
                                 <label for="">Fuente Para el Componente</label>
                                 <span data-toggle="tooltip" title="Establece el tipo de fuente de la sección."> <i
                                         class="fa fa-question-circle"></i></span>
-                                @if(is_null($nav))
-                                {!! Form::select('configuracionfuente_id',$fonts,'',['class'=>'form-control
-                                select2','placeholder'=>'-- Seleccione una opción --','required','style'=>'width:
-                                100%;']) !!}
-                                @elseif($fonts!= null )
-                                {!!
-                                Form::select('configuracionfuente_id',$fonts,$nav->configuracionfuente_id,['class'=>'form-control
-                                select2','placeholder'=>'-- Seleccione una opción --','required','style'=>'width:
-                                100%;']) !!}
+                                {!! Form::select('configuracionfuente_id', $fonts, $nav ? $nav->configuracionfuente_id : null, [
+                                    'class' => 'form-control select2',
+                                    'placeholder' => empty($fonts) ? 'Predeterminada (sans-serif)' : '-- Seleccione una opción --',
+                                    'required' => !empty($fonts),
+                                    'disabled' => empty($fonts),
+                                    'style' => 'width: 100%;'
+                                ]) !!}
+                                @if(empty($fonts))
+                                <small class="form-text text-muted">Puede configurar fuentes desde Configuraciones generales de Página Web.</small>
                                 @endif
                             </div>
 

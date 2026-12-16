@@ -60,6 +60,8 @@
     <link rel="stylesheet" href="{{ asset('assets/css/spectrum.css') }}" />
 
 
+    <link rel="stylesheet" href="{{ asset('assets/css/pagina-web-admin-menu.css') }}">
+
     @yield('style')
 
     <style type="text/css">
@@ -137,51 +139,11 @@
 
 </head>
 
-<body>
+<body class="cms-admin-layout">
 
-    <?php
-
-            use App\Core\Menu;
-            use Illuminate\Support\Facades\Input;
-
-            $id = Input::get('id');
-            $menus = Menu::menus($id);
-        ?>
-
-    @if (!Auth::guest())
-
-    <nav class="navbar navbar-expand-lg navbar-light" style="background-color: #3d6983;">
-        <!-- Text based logo -->
-        <a class="navbar-brand" href="{{ url('/inicio') }}" style="height: 60px; padding-top: 0px;">
-            <img src="{{ asset('assets/img/logo_appsiel.png') }}" height="60px">
-        </a>
-        <!-- image based logo -->
-        <!-- <a class="navbar-brand mu-logo" href="index.html"><img src="assets/images/logo.png" alt="logo"></a> -->
-        <button class="navbar-toggler" type="button" data-toggle="collapse"
-            data-target="#navbarSupportedContent" aria-controls="navbarSupportedContent"
-            aria-expanded="false" aria-label="Toggle navigation">
-            <span class="fa fa-bars"></span>
-        </button>
-
-        <div class="collapse navbar-collapse" id="navbarSupportedContent">
-            <ul class="navbar-nav mr-auto mu-navbar-nav">
-                @foreach ($menus as $key => $item)
-                @if ($item['parent'] != 0)
-                @break
-                @endif
-                @include('web.templates.menu', ['item' => $item])
-                @endforeach
-                <!--<li class="nav-item">
-                    <a href="{{url('pagina_web/icons/view?id='.$id)}}"><i
-                            class="fa fa-exclamation-circle"></i> Íconos</a>
-                </li>
-                <li class="nav-item">
-                    <a href="{{url('pagina_web/nube/view?id='.$id)}}"><i class="fa fa-cloud"></i> Nube</a>
-                </li>-->
-            </ul>
-        </div>
-    </nav>
-    @endif
+    <div class="cms-admin-navigation">
+        @include('layouts.menu_principal', ['aplicaciones_inactivas_demo' => []])
+    </div>
 
     {{ Form::bsMigaPan($miga_pan) }}
 

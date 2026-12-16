@@ -40,7 +40,7 @@ if (is_null($nav)) {
         $clase_header = 'no-fixed';
     }
 
-    if(!is_null($nav->configuracionfuente)){
+    if(!is_null($nav->configuracionfuente) && !is_null($nav->configuracionfuente->fuente)){
         $fontfamily = $nav->configuracionfuente->fuente->font;
     }else {
         $fontfamily = 'sans-serif';
