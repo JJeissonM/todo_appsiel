@@ -196,6 +196,9 @@ class NavegacionController extends Controller
     {
 
         $nav = new Navegacion($request->all());
+        $nav->widget_id = $request->input('widget_id') ?: null;
+        $nav->disposicion = $request->input('disposicion', '');
+        $logo = array('imagen_logo' => '');
 
         if ($nav) {
 

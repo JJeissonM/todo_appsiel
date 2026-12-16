@@ -144,6 +144,13 @@ body.cms-admin-layout {
 }
 
 @media (min-width: 992px) {
+    /* Bootstrap 4 deja estos desplegables en el flujo si no hay navbar-expand. */
+    .cms-admin-navigation .navbar-nav .dropdown-menu {
+        position: absolute;
+        top: 100%;
+        left: 0;
+    }
+
     .cms-admin-navigation .navbar-collapse.collapse {
         display: flex !important;
         align-items: flex-start;

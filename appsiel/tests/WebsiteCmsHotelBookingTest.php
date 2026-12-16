@@ -165,9 +165,41 @@ class WebsiteCmsHotelBookingTest extends TestCase
         $this->post('/hotel-online/'.$site->booking_slug.'/reservar',$input)->assertResponseStatus(302);
         $this->assertEquals($before+1,HotelReservation::count());
         $booking=PublicHotelReservation::where('request_key',(new PublicHotelBookingService)->requestKey($token))->firstOrFail();
+        $this->assertRegExp('/^[A-Z0-9]{5}$/', $booking->reference);
         $this->get('/hotel-online/'.$site->booking_slug.'/confirmacion/'.$booking->reference)->assertResponseOk();
         $this->assertContains('no-store',$this->response->headers->get('Cache-Control'));
         $this->assertContains('Tu reserva quedó registrada',$this->response->getContent());
+        $this->assertContains($booking->reference, $this->response->getContent());
+    }
+
+    public function test_colision_de_referencia_reintenta_sin_duplicar_clientes_ni_reservas()
+    {
+        $service = $this->getMockBuilder(PublicHotelBookingService::class)->setMethods(array('generateReference'))->getMock();
+        $service->expects($this->exactly(3))->method('generateReference')
+            ->will($this->onConsecutiveCalls('ABCDE', 'ABCDE', 'FG234'));
+        $clients = App\Ventas\Cliente::count();
+        $reservations = HotelReservation::count();
+        $first = $service->book($this->site(), $this->input(), str_repeat('1', 64));
+        $input = array_merge($this->input(), array('arrival'=>'2035-07-10', 'departure'=>'2035-07-12'));
+        $second = $service->book($this->site(), $input, str_repeat('2', 64));
+        $this->assertSame('ABCDE', $first->reference);
+        $this->assertSame('FG234', $second->reference);
+        $this->assertEquals($clients + 2, App\Ventas\Cliente::count());
+        $this->assertEquals($reservations + 2, HotelReservation::count());
+        $this->assertContains('Reserva web FG234.', $second->reservation->notes);
+        $repeated = $service->book($this->site(), $input, str_repeat('2', 64));
+        $this->assertEquals($second->id, $repeated->id);
+        $this->assertSame('FG234', $repeated->reference);
+    }
+
+    public function test_referencias_anteriores_siguen_abriendo_su_confirmacion()
+    {
+        $booking = (new PublicHotelBookingService)->book($this->site(), $this->input(), str_repeat('3', 64));
+        $booking->reference = strtoupper(bin2hex(random_bytes(16)));
+        $booking->save();
+        $this->withSession(array('hotel_booking_receipt'=>array('site_id'=>$booking->site_id, 'reference'=>$booking->reference)));
+        $this->get('/hotel-online/'.$this->site()->booking_slug.'/confirmacion/'.$booking->reference)->assertResponseOk();
+        $this->assertContains($booking->reference, $this->response->getContent());
     }
 
     public function test_error_de_correo_conserva_reserva_y_puede_reintentarse_sin_duplicar_envio()
@@ -218,6 +250,32 @@ class WebsiteCmsHotelBookingTest extends TestCase
         Pagina::where('slug','sitio-reservas')->update(array('estado'=>'Inactiva'));
         $this->get('/sitio-reservas')->assertResponseStatus(404);
         $this->get('/hotel-online/'.$this->site()->booking_slug.'/disponibilidad?arrival=2035-06-10&departure=2035-06-12&guests=1')->assertResponseStatus(404);
+    }
+
+    public function test_enlace_anterior_de_inicio_redirige_a_la_portada_publicada()
+    {
+        $this->get('/sitio-inicio')->assertResponseStatus(301);
+        $this->assertRedirectedTo('/');
+        $this->get('/')->assertResponseOk();
+        $this->get('/sitio-inicio-hotel')->assertResponseOk();
+    }
+
+    public function test_enlace_anterior_no_redirige_si_no_hay_portada_publicada()
+    {
+        Pagina::where('pagina_inicio', 1)->update(array('estado'=>'Inactiva'));
+        $this->get('/sitio-inicio')->assertResponseStatus(404);
+    }
+
+    public function test_pagina_existente_con_slug_inicio_conserva_contenido_y_estado()
+    {
+        $page = Pagina::where('slug', 'sitio-nosotros')->firstOrFail();
+        $page->slug = 'sitio-inicio';
+        $page->save();
+        $this->get('/sitio-inicio')->assertResponseOk();
+        $this->assertContains($page->titulo, $this->response->getContent());
+        $page->estado = 'Inactiva';
+        $page->save();
+        $this->get('/sitio-inicio')->assertResponseStatus(404);
     }
 
     public function test_fechas_aplican_horarios_sin_agregar_noche_a_la_salida()

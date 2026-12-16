@@ -359,6 +359,9 @@ class ModeloController extends Controller
     */
     public function almacenar_imagenes($request, $ruta_storage_imagen, $registro, $modo = null)
     {
+        if (is_object($registro) && method_exists($registro, 'almacenar_imagenes')) {
+            return $registro->almacenar_imagenes($request, $ruta_storage_imagen, $modo);
+        }
         return (new ImagenService())->almacenar_imagenes($request, $ruta_storage_imagen, $registro, $modo);
     }
 

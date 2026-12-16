@@ -61,6 +61,7 @@ class CmsInstallationService
                 $this->field('Estado de confirmación por correo web','notification_status','bsText'),
             ), 'pagina_web.bookings', false);
             $this->permission($appId, 0, 'pagina_web.manage', 'Administrar contenidos web', 'pagina_web');
+            app(CmsMenuService::class)->install($appId);
         });
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
     }

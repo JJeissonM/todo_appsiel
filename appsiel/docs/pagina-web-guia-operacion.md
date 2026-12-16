@@ -11,9 +11,14 @@ Para instalación, migraciones y soporte técnico, consulta
 
 1. Inicia sesión en Appsiel.
 2. Abre la aplicación **Página Web**.
-3. Entra en **Páginas y secciones** para trabajar sobre el contenido.
+3. Entra en **Estructura → Páginas y secciones** para trabajar sobre el contenido.
 4. Utiliza **Administrar Páginas** para consultar las direcciones públicas y editar
    los datos generales de cada página.
+
+El menú **Estructura** agrupa Páginas y secciones, Navegación y Pie de página.
+El menú **Hoteles** agrupa Sitios web hoteleros, Formularios de reservas y Reservas
+recibidas por web. Los accesos independientes Administrar contenidos web y Catálogo
+de secciones están ocultos; sus permisos y funcionalidades se conservan.
 
 La administración requiere un usuario autorizado. Los roles SuperAdmin,
 Administrador y WebMaster tienen acceso previsto; si utilizas otro rol, solicita al
@@ -137,7 +142,7 @@ Retirar un formulario de reservas no elimina las reservas hoteleras ya registrad
 
 ## 6. Administrar el catálogo de secciones
 
-Abre **Catálogo de secciones** desde el menú de Página Web.
+Abre **Desarrollador → Secciones Página Web** para administrar el catálogo de secciones.
 
 Desde este catálogo se administran el nombre, la descripción, la vista previa, el
 componente, el orden de presentación y su habilitación.
@@ -182,7 +187,7 @@ Esta sección aplica cuando Gestión Hotelera y las reservas web están habilita
 
 ### Configurar el hotel para reservas
 
-1. Abre **Sitios web hoteleros**.
+1. Abre **Hoteles → Sitios web hoteleros**.
 2. Edita el registro del hotel.
 3. Revisa nombre, código público, horas de check-in/check-out, máximo de noches y
    condiciones de reserva.
@@ -205,7 +210,7 @@ cambia la oferta del hotel, revisa también esos textos.
 4. Selecciona el sitio hotelero y completa el título y la introducción del formulario.
 5. Guarda y activa la página.
 
-También puedes revisar esta relación desde **Formularios de reservas**.
+También puedes revisar esta relación desde **Hoteles → Formularios de reservas**.
 Para que el formulario esté disponible deben estar habilitados el módulo hotelero,
 la aplicación Página Web, el sitio hotelero, la página, el bloque y el tipo de sección.
 
@@ -219,6 +224,8 @@ la aplicación Página Web, el sitio hotelero, la página, el bloque y el tipo d
 6. Acepta las condiciones y pulsa **Confirmar reserva sin pago**.
 7. Conserva la referencia que aparece en la confirmación.
 
+Las nuevas reservas reciben una referencia única de 5 caracteres (letras mayúsculas y números), por ejemplo `A7K2M`. Las referencias anteriores siguen siendo válidas. El comprobante requiere la sesión desde la que se hizo la reserva.
+
 La reserva queda **ACTIVA** y ocupa disponibilidad para el intervalo seleccionado.
 No es una solicitud pendiente de aprobación. La página no realiza cobros: la tarifa
 y las condiciones comerciales se coordinan directamente con el hotel.
@@ -231,7 +238,7 @@ enviar una confirmación por correo. Si falla el envío, la reserva permanece re
 
 ### Trabajo de recepción
 
-1. Abre **Reservas recibidas por web** en Página Web.
+1. Abre **Hoteles → Reservas recibidas por web** en Página Web.
 2. Busca la referencia o los datos de contacto del visitante.
 3. Consulta la reserva hotelera vinculada.
 4. Continúa su gestión desde **Gestión Hotelera → Reservas hoteleras**.

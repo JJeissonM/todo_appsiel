@@ -58,6 +58,28 @@ class PublicHotelBookingService
 
     public function book(HotelSite $site, array $input, $token)
     {
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            try {
+                return $this->persistBooking($site, $input, $token);
+            } catch (\Illuminate\Database\QueryException $e) {
+                // El índice único también protege reservas simultáneas de distintos sitios.
+                if (!isset($e->errorInfo[1]) || (int)$e->errorInfo[1] !== 1062 ||
+                    strpos($e->errorInfo[2], 'pw_hotel_bookings_reference_unique') === false) throw $e;
+            }
+        }
+        throw new \DomainException('No fue posible asignar una referencia. Intente reservar nuevamente.');
+    }
+
+    protected function generateReference()
+    {
+        $alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        $reference = '';
+        for ($i = 0; $i < 5; $i++) $reference .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        return $reference;
+    }
+
+    private function persistBooking(HotelSite $site, array $input, $token)
+    {
         // Bloquea primero el sitio: también serializa la idempotencia y la creación
         // de clientes. El bloqueo de habitación se comparte con recepción y el CRUD.
         return DB::transaction(function () use ($site, $input, $token) {
@@ -74,7 +96,7 @@ class PublicHotelBookingService
             $reservation = new HotelReservation(array('empresa_id' => $site->empresa_id, 'room_id' => $room->id, 'reserved_from' => $from, 'reserved_until' => $until, 'status' => HotelReservation::STATUS_ACTIVA));
             $error = app(HotelReservationService::class)->getAvailabilityError($reservation, true);
             if ($error !== null) throw new \DomainException('La habitación acaba de ocuparse. Consulte nuevamente la disponibilidad.');
-            $reference = strtoupper(bin2hex(random_bytes(16)));
+            $reference = $this->generateReference();
             $client = $this->createProvisionalGuest($site, $input);
             $reservation->cliente_id = $client->id;
             $reservation->notes = 'Reserva web ' . $reference . '. Huéspedes: ' . (int)$input['guests'] . '. ' . trim(isset($input['notes']) ? $input['notes'] : '');

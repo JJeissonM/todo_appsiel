@@ -204,6 +204,13 @@ class PaginaController extends Controller
             }
         }
 
+        // Compatibilidad con enlaces antiguos a la portada. Una página con este
+        // slug, incluso despublicada, conserva su comportamiento propio.
+        if ($slug === 'sitio-inicio' && !Pagina::where('slug', $slug)->exists() &&
+            Pagina::where('pagina_inicio', 1)->whereIn('estado', array('Activa', 'Activo'))->exists()) {
+            return redirect('/', 301);
+        }
+
         // Para Páginas de Artículos
         $pagina = Pagina::where('slug', $slug)->whereIn('estado', array('Activa', 'Activo'))->firstOrFail();
 
