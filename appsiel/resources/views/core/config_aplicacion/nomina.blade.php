@@ -300,6 +300,24 @@
 
 				</div>
 
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="row" style="padding:5px;">
+                            {{ Form::bsSelect(
+                                'validar_soportes_vacaciones',
+                                isset($parametros['validar_soportes_vacaciones']) ? $parametros['validar_soportes_vacaciones'] : '1',
+                                'Validar aviso y soportes de vacaciones',
+                                ['1' => 'Sí', '0' => 'No'],
+                                ['class'=>'form-control', 'required'=>'required']
+                            ) }}
+                            <small class="help-block">
+                                Sí: exige aviso con 15 días de antelación y los soportes de compensación y vacaciones anticipadas cuando correspondan.
+                                No: permite programar y liquidar sin exigir estos datos. Los soportes pueden registrarse de forma opcional.
+                            </small>
+                        </div>
+                    </div>
+                </div>
+
 				<h4> Parámetros generación Plaanilla integrada Autoliquidación de Aportes (PILA)  </h4>
 				<hr>
 				<div class="row">

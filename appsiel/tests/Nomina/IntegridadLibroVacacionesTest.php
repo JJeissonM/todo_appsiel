@@ -269,6 +269,46 @@ class IntegridadLibroVacacionesTest extends TestCase
         $this->assertEquals(1,ProgramacionVacacion::count());
     }
 
+    public function test_configuracion_permite_liquidar_anticipo_sin_soportes_solo_al_desactivarla()
+    {
+        $libro=LibroVacacion::first(); $libro->soporte_anticipo=''; $libro->save();
+        $doc=new DocumentoIntegridadLibroPruebaVacaciones(['fecha'=>'2026-12-31','tipo_liquidacion'=>'nomina_mensual']); $doc->id=601;
+        config(['nomina.validar_soportes_vacaciones'=>'1']);
+        try {
+            (new VacacionesAnticipadasConfiguracionPrueba)->calcular(new LiquidacionPrestacionSocial('vacaciones',NomContrato::find(1),$doc,0,null,null));
+            $this->fail('Debe exigir el soporte del anticipo');
+        } catch (RuntimeException $e) { $this->assertContains('acuerdo de vacaciones anticipadas',$e->getMessage()); }
+        config(['nomina.validar_soportes_vacaciones'=>'0']);
+        $libro->fecha_aviso=null; $libro->save();
+        $r=(new VacacionesAnticipadasConfiguracionPrueba)->calcular(new LiquidacionPrestacionSocial('vacaciones',NomContrato::find(1),$doc,0,null,null));
+        $this->assertEquals(1500000,$r[0]['valor_devengo']);
+        $this->assertEquals(0,LibroVacacion::first()->nom_doc_encabezado_id);
+        $this->assertEquals(0,ProgramacionVacacion::find(1)->cantidad_dias_amortizados);
+    }
+
+    public function test_configuracion_no_hace_opcional_el_aviso_en_programacion_y_la_compensacion()
+    {
+        config(['nomina.validar_soportes_vacaciones'=>'0']);
+        App\Nomina\Services\SoportesVacaciones::validar('2026-12-21',null,5,'');
+        $campos=App\Nomina\Services\SoportesVacaciones::campos([]);
+        $this->assertEquals(0,$campos[0]['requerido']);
+        config(['nomina.validar_soportes_vacaciones'=>'1']);
+        $campos=App\Nomina\Services\SoportesVacaciones::campos([]);
+        $this->assertEquals(1,$campos[0]['requerido']);
+        try {
+            App\Nomina\Services\SoportesVacaciones::validar('2026-12-21','2026-12-01',5,'');
+            $this->fail('Con Sí debe exigir el acuerdo de compensación');
+        } catch (InvalidArgumentException $e) { $this->assertContains('solicitud escrita',$e->getMessage()); }
+    }
+
+    public function test_configuracion_ausente_mantiene_validaciones_activas()
+    {
+        $nomina=config('nomina'); unset($nomina['validar_soportes_vacaciones']); config(['nomina'=>$nomina]);
+        $this->assertTrue(App\Nomina\Services\SoportesVacaciones::validacionesHabilitadas());
+        $this->setExpectedException(InvalidArgumentException::class,'fecha de aviso');
+        App\Nomina\Services\SoportesVacaciones::validar('2026-12-21',null,0,'');
+    }
+
 }
 class VacacionesIntegridadLibroPrueba extends App\Nomina\ModosLiquidacion\PrestacionesSociales\Vacaciones
 {
@@ -299,4 +339,9 @@ class CrudVacacionesFalloPrueba extends App\Http\Controllers\Sistema\ModeloContr
         ProgramacionVacacion::create(['nom_contrato_id'=>1,'fecha_inicial_tnl'=>'2027-02-01']);
         throw new RuntimeException('Fallo adicional');
     }
+}
+
+class VacacionesAnticipadasConfiguracionPrueba extends VacacionesIntegridadLibroPrueba
+{
+    public function get_dias_pendientes($e,$d,$p) { parent::get_dias_pendientes($e,$d,$p); return 5; }
 }

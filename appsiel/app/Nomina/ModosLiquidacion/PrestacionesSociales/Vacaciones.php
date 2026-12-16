@@ -156,9 +156,8 @@ class Vacaciones implements Estrategia
             || $calendario['dias_no_habiles'] != $libro_vacaciones->dias_no_habiles) {
             throw new \RuntimeException('El calendario de la programación está desactualizado. Edite y guarde la programación pendiente para recalcular festivos antes de liquidar.');
         }
-        if ($dias_pendientes < $libro_vacaciones->dias_pagados && trim((string)$libro_vacaciones->soporte_anticipo) === '') {
-            throw new \RuntimeException('Registre el soporte del acuerdo de vacaciones anticipadas antes de liquidar días aún no causados.');
-        }
+        \App\Nomina\Services\SoportesVacaciones::validarAnticipo($dias_pendientes,
+            $libro_vacaciones->dias_pagados, $libro_vacaciones->soporte_anticipo);
         $valor_base_diaria = $this->get_valor_base_diaria($liquidacion['empleado'], $programacion_vacaciones->fecha_inicial_tnl,
             $liquidacion['documento_nomina']->tipo_liquidacion, $parametros_prestacion);
         $this->tabla_resumen['valor_base_diaria'] = $valor_base_diaria;
