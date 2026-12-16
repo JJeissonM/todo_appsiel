@@ -234,6 +234,12 @@ class ReporteController extends Controller
      */
     public function listado_acumulados(Request $request)
     {
+        $this->validate($request, ['grupo_empleado_id'=>'integer|min:0']);
+        $grupo_empleado_id = (int)$request->grupo_empleado_id;
+        if ($grupo_empleado_id > 0) {
+            $this->validate($request, ['grupo_empleado_id'=>'exists:nom_grupos_empleados,id,core_empresa_id,'.Auth::user()->empresa_id]);
+        }
+        $grupo_empleado = $grupo_empleado_id > 0 ? GrupoEmpleado::find($grupo_empleado_id) : null;
         $fecha_desde = $request->fecha_desde;
         $fecha_hasta  = $request->fecha_hasta;
         $valores_a_mostrar  = $request->valores_a_mostrar;
@@ -249,9 +255,9 @@ class ReporteController extends Controller
         $nom_doc_encabezado_id  = (int)$request->nom_doc_encabezado_id;
         if ( $nom_doc_encabezado_id == 0 )
         {
-            $movimientos = NomDocRegistro::listado_acumulados_por_tercero( $fecha_desde, $fecha_hasta, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id);
+            $movimientos = NomDocRegistro::listado_acumulados_por_tercero( $fecha_desde, $fecha_hasta, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id);
         }else{
-            $movimientos = NomDocRegistro::listado_acumulados_documento_por_tercero( $nom_doc_encabezado_id, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id);
+            $movimientos = NomDocRegistro::listado_acumulados_documento_por_tercero( $nom_doc_encabezado_id, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id);
         }
         
         $documento_nomina = NomDocEncabezado::find( $nom_doc_encabezado_id );
@@ -288,7 +294,13 @@ class ReporteController extends Controller
                             ->values();
         }
 
-        $vista = View::make('nomina.reportes.listado_acumulados2', compact('movimientos','conceptos','empleados','detalla_empleados','agrupacion','fecha_desde', 'fecha_hasta','valores_a_mostrar', 'documento_nomina' ))->render();
+        if ($grupo_empleado_id > 0) {
+            $empleados = $empleados->filter(function ($empleado) use ($grupo_empleado_id) {
+                return (int)$empleado->grupo_empleado_id === $grupo_empleado_id;
+            })->values();
+        }
+
+        $vista = View::make('nomina.reportes.listado_acumulados2', compact('grupo_empleado','movimientos','conceptos','empleados','detalla_empleados','agrupacion','fecha_desde', 'fecha_hasta','valores_a_mostrar', 'documento_nomina' ))->render();
 
         Cache::forever('pdf_reporte_' . json_decode($request->reporte_instancia)->id, $vista);
 

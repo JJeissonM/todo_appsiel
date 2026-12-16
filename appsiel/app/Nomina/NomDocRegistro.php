@@ -317,26 +317,34 @@ class NomDocRegistro extends Model
                             ->get();
     }
 
-    public static function listado_acumulados_por_tercero($fecha_desde, $fecha_hasta, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id)
+    public static function listado_acumulados_por_tercero($fecha_desde, $fecha_hasta, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id = 0)
     {
         $query = self::query()
                     ->where('nom_doc_registros.core_empresa_id', Auth::user()->empresa_id)
                     ->whereBetween('nom_doc_registros.fecha', [ $fecha_desde, $fecha_hasta ]);
 
-        return self::get_listado_acumulados_agrupado($query, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id);
+        return self::get_listado_acumulados_agrupado($query, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id);
     }
 
-    public static function listado_acumulados_documento_por_tercero( $nom_doc_encabezado_id, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id)
+    public static function listado_acumulados_documento_por_tercero( $nom_doc_encabezado_id, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id = 0)
     {
         $query = self::query()
                     ->where('nom_doc_registros.core_empresa_id', Auth::user()->empresa_id)
                     ->where('nom_doc_registros.nom_doc_encabezado_id', $nom_doc_encabezado_id);
 
-        return self::get_listado_acumulados_agrupado($query, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id);
+        return self::get_listado_acumulados_agrupado($query, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id);
     }
 
-    protected static function get_listado_acumulados_agrupado($query, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id)
+    protected static function get_listado_acumulados_agrupado($query, $nom_agrupacion_id, $core_tercero_id, $nom_concepto_id, $grupo_empleado_id = 0)
     {
+        // Filtrar el contrato de cada movimiento antes de consolidar por persona.
+        // Un empleado puede tener contratos de grupos diferentes en el mismo rango.
+        if ((int)$grupo_empleado_id > 0) {
+            $query->whereIn('nom_doc_registros.nom_contrato_id', function ($contratos) use ($grupo_empleado_id) {
+                $contratos->select('id')->from('nom_contratos')->where('grupo_empleado_id', $grupo_empleado_id);
+            });
+        }
+
         if ( $nom_agrupacion_id != 0 )
         {
             $query->join('nom_agrupacion_tiene_conceptos', 'nom_agrupacion_tiene_conceptos.nom_concepto_id', '=', 'nom_doc_registros.nom_concepto_id')

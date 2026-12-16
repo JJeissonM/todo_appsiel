@@ -197,7 +197,7 @@ class IntegridadProvisionesTest extends TestCase
             ]));
             $this->fail('La cronología contradictoria debe rechazar todo el lote');
         } catch (RuntimeException $error) {
-            $this->assertContains('Contrato #2', $error->getMessage());
+            $this->assertContains('Contrato #2 (Prueba 1)', $error->getMessage());
             $this->assertEquals(0, ConsolidadoPrestacionesSociales::count());
         }
     }

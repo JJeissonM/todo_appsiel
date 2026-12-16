@@ -155,7 +155,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 throw new \RuntimeException('Contrato con tercero inexistente o de otra empresa: ' . $empleado->id);
             }
             if (!$sin_movimiento && (empty($empleado->fecha_ingreso) || $empleado->fecha_ingreso > $limites_mes[1])) {
-                throw new \RuntimeException('Contrato #' . $empleado->id . ': la fecha de ingreso es posterior a la nómina del mes. Revise el soporte histórico.');
+                throw new \RuntimeException($this->identificar_contrato($empleado) . ': la fecha de ingreso es posterior a la nómina del mes. Revise el soporte histórico.');
             }
             $soportes_migrados = $this->validar_soportes_terminacion_migrada($empleado, $limites_mes);
             $fecha_fin_trabajo = $fecha_final_promedios;
@@ -294,7 +294,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
 
                 if (is_null($registro_consolidado_mes_anterior) && substr($fecha_final_promedios, 5, 2) !== '01'
                     && $empleado->fecha_ingreso < $limites_mes[0]) {
-                    throw new \RuntimeException('Contrato #' . $empleado->id . ': falta el consolidado del mes anterior o un saldo inicial explícito para ' . $prestacion . '.');
+                    throw new \RuntimeException($this->identificar_contrato($empleado) . ': falta el consolidado del mes anterior o un saldo inicial explícito para ' . $prestacion . '.');
                 }
 
                 $valor_pagado_mes = $this->get_valor_pagado_mes( $limites_mes[0], $limites_mes[1], $empleado->id, $parametros_prestacion->nom_concepto_id, $prestacion );
@@ -324,7 +324,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     try {
                         $valores_cierre = CierreSemestralPrima::calcular($valor_acumulado_mes_anterior, $valor_pagado_real, $valor_consolidado_mes);
                     } catch (\RuntimeException $error) {
-                        throw new \RuntimeException('Contrato #' . $empleado->id . ': ' . $error->getMessage());
+                        throw new \RuntimeException($this->identificar_contrato($empleado) . ': ' . $error->getMessage());
                     }
                     $valor_consolidado_mes = $valores_cierre['valor_consolidado_mes'];
                 }
@@ -340,7 +340,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
                     $observacion .= ' Saldo negativo de vacaciones: revisar soporte de anticipos y compensación en meses posteriores.';
                 }
                 if ($request->almacenar_registros && $prestacion !== 'vacaciones' && round($valor_acumulado, 0) < 0) {
-                    throw new \RuntimeException('Contrato #' . $empleado->id . ', ' . $prestacion . ': el acumulado queda negativo (' . round($valor_acumulado, 0) . '). Revise pagos y saldo anterior antes de guardar.');
+                    throw new \RuntimeException($this->identificar_contrato($empleado) . ', ' . $prestacion . ': el acumulado queda negativo (' . round($valor_acumulado, 0) . '). Revise pagos y saldo anterior antes de guardar.');
                 }
                 if ( $request->almacenar_registros )
                 {
@@ -417,6 +417,12 @@ class ConsolidadoPrestacionesController extends TransaccionController
         return $lista_consolidados;
     }
 
+    protected function identificar_contrato(NomContrato $empleado)
+    {
+        $nombre = $empleado->tercero ? trim((string)$empleado->tercero->descripcion) : '';
+        return 'Contrato #' . $empleado->id . ($nombre !== '' ? ' (' . $nombre . ')' : '');
+    }
+
     protected function validar_soportes_terminacion_migrada(NomContrato $empleado, array $limites)
     {
         $contratoId = $empleado->id;
@@ -444,7 +450,7 @@ class ConsolidadoPrestacionesController extends TransaccionController
             if (array_intersect($prestaciones, ['vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'])) {
                 continue; // El soporte estructurado es autoritativo; no inferir otras prestaciones.
             }
-            $contexto = 'Contrato #' . $contratoId . ', documento #' . $documento->nom_doc_encabezado_id;
+            $contexto = $this->identificar_contrato($empleado) . ', documento #' . $documento->nom_doc_encabezado_id;
             if ($soportes->count()) {
                 throw new \RuntimeException($contexto . ': el soporte estructurado de prestaciones es inválido. Revíselo antes de consolidar.');
             }

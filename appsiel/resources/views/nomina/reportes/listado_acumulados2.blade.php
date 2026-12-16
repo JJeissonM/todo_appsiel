@@ -1,6 +1,9 @@
 <h3 style="width: 100%; text-align: center;">
     LISTADO DE ACUMULADOS
 </h3>
+@if(isset($grupo_empleado) && $grupo_empleado)
+    <p style="width: 100%; text-align: center;">Grupo de empleados: {{ $grupo_empleado->descripcion }}</p>
+@endif
 @if( !is_null($agrupacion) )
 	<h4 style="width: 100%; text-align: center;">
 	    {{ $agrupacion->descripcion }}

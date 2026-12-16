@@ -41,6 +41,8 @@ class ReporteController extends Controller
         // Ajustar los valores según la acción
         $lista_campos = $modelo_service->ajustar_valores_lista_campos_segun_accion( $lista_campos, $registro, '', $accion );
 
+        $lista_campos = $this->configurar_grupo_empleados_acumulados($reporte, $lista_campos);
+
         // Este formulario también se usa desde el catálogo dinámico de reportes.
         if (trim($reporte->url_form_action, '/') === 'contab_ajax_balance_comprobacion') {
             $lista_campos = $this->configurar_campos_balance_comprobacion($lista_campos);
@@ -52,6 +54,31 @@ class ReporteController extends Controller
         			];
 
         return view( 'core.reportes.vista_reportes', compact( 'reporte','lista_campos','miga_pan') );
+    }
+
+    protected function configurar_grupo_empleados_acumulados(Reporte $reporte, array $campos)
+    {
+        if (trim($reporte->url_form_action, '/') !== 'nom_listado_acumulados') {
+            return $campos;
+        }
+        // No depende de cambios en sys_campos; reemplaza cualquier definición previa.
+        $campos = array_values(array_filter($campos, function ($campo) {
+            return $campo['name'] !== 'grupo_empleado_id';
+        }));
+        $opciones = [''=>'Todos los grupos'];
+        foreach (\App\Nomina\GrupoEmpleado::where('core_empresa_id', \Illuminate\Support\Facades\Auth::user()->empresa_id)
+            ->orderBy('descripcion')->get(['id','descripcion']) as $grupo) {
+            $opciones[$grupo->id] = $grupo->descripcion;
+        }
+        $campo = ['id'=>0,'name'=>'grupo_empleado_id','descripcion'=>'Grupo de empleados',
+            'tipo'=>'select','requerido'=>0,'editable'=>1,'unico'=>0,'value'=>null,
+            'opciones'=>$opciones,'atributos'=>['id'=>'grupo_empleado_id','class'=>'form-control']];
+        $posicion = count($campos);
+        foreach ($campos as $indice=>$existente) {
+            if ($existente['name'] === 'nom_contrato_id') { $posicion = $indice; break; }
+        }
+        array_splice($campos, $posicion, 0, [$campo]);
+        return $campos;
     }
 
     protected function configurar_campos_balance_comprobacion($lista_campos)
