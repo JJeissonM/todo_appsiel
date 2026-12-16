@@ -435,7 +435,22 @@ class TiempoNoLaborado implements Estrategia
         return $numero;
     }
 
-	public function retirar(NomDocRegistro $registro)
+    public function retirar(NomDocRegistro $registro)
+    {
+        $novedad = $registro->novedad_tnl;
+        if (!$novedad || $novedad->tipo_novedad_tnl !== 'vacaciones') { return $this->retirarInterno($registro); }
+        return \App\Nomina\Services\OperacionVacaciones::contrato($registro->nom_contrato_id, function () use ($registro) {
+            if (\App\Nomina\NomDocRegistro::where('novedad_tnl_id', $registro->novedad_tnl_id)
+                ->where('nom_doc_encabezado_id', '<>', $registro->nom_doc_encabezado_id)
+                ->where('fecha', '>', $registro->fecha)->exists()) {
+                throw new \RuntimeException('Retire primero las amortizaciones posteriores de estas vacaciones.');
+            }
+            $registro->setRelation('novedad_tnl', \App\Nomina\NovedadTnl::findOrFail($registro->novedad_tnl_id));
+            return $this->retirarInterno($registro);
+        });
+    }
+
+    protected function retirarInterno(NomDocRegistro $registro)
 	{
         $this->fecha_referencia = $registro->fecha;
 		$novedad = $registro->novedad_tnl;

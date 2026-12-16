@@ -53,6 +53,10 @@ class DatabaseSeeder extends Seeder
                 'tables' => ['nom_parametros_legales'],
             ],
             [
+                'class' => NominaDiasFestivos2026Y2027Seeder::class,
+                'tables' => ['nom_dias_festivos'],
+            ],
+            [
                 'class' => RestauranteCocinasSeeder::class,
                 'any_tables' => ['vtas_restaurante_cocinas', 'sys_modelos', 'sys_campos', 'permissions'],
             ],

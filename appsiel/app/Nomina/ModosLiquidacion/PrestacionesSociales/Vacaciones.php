@@ -31,7 +31,15 @@ class Vacaciones implements Estrategia
         ** Hay vacaciones Compensadas y Disfrutadas
         ** Tener en cuenta días disfrutados (calendario) y días propios de las vacaciones
     */
-	public function calcular(LiquidacionPrestacionSocial $liquidacion)
+    public function calcular(LiquidacionPrestacionSocial $liquidacion)
+    {
+        if (!$liquidacion['almacenar_registros']) { return $this->calcularInterno($liquidacion); }
+        return \App\Nomina\Services\OperacionVacaciones::contrato($liquidacion['empleado']->id, function () use ($liquidacion) {
+            return $this->calcularInterno($liquidacion);
+        });
+    }
+
+    protected function calcularInterno(LiquidacionPrestacionSocial $liquidacion)
 	{
 
         $parametros_prestacion = ParametroLiquidacionPrestacionesSociales::where('concepto_prestacion',$liquidacion['prestacion'])
@@ -59,9 +67,9 @@ class Vacaciones implements Estrategia
             return $this->respuesta_error();
         }
 
-        $this->historial_vacaciones = LibroVacacion::where( 'nom_contrato_id', $liquidacion['empleado']->id )
-                                                    ->orderBy('periodo_pagado_hasta')
-                                                    ->get();
+        $this->historial_vacaciones = \App\Nomina\Services\SaldoVacaciones::pagos($liquidacion['empleado']->id, $liquidacion['documento_nomina']->fecha)
+                                                    ->orderBy('nom_libro_vacaciones.periodo_pagado_hasta', 'desc')
+                                                    ->take(1)->get(['nom_libro_vacaciones.*']);
 
         $this->fecha_final_promedios = $liquidacion['fecha_final_promedios'];
         $this->fecha_final_liquidacion = $liquidacion['fecha_final_liquidacion'];
@@ -75,6 +83,15 @@ class Vacaciones implements Estrategia
 
         if ( $liquidacion['documento_nomina']->tipo_liquidacion == 'terminacion_contrato' )
         {
+            // Un anticipo no autoriza un descuento automático al terminar el contrato.
+            $this->tabla_resumen['dias_anticipados_no_descontados'] = max(0, -$dias_pendientes);
+            $dias_pendientes = max(0, $dias_pendientes);
+            $this->tabla_resumen['dias_pendientes'] = $dias_pendientes;
+            $valor_base_diaria = $this->get_valor_base_diaria_compensacion($liquidacion['empleado'], $liquidacion['documento_nomina']->fecha);
+            $this->tabla_resumen['valor_base_diaria'] = $valor_base_diaria;
+            $this->tabla_resumen['valor_salario_x_dia'] = $valor_base_diaria;
+            $this->tabla_resumen['valor_acumulado_salario'] = $valor_base_diaria * 30;
+            $this->tabla_resumen['valor_agrupacion_x_dia'] = $this->tabla_resumen['valor_acumulado_agrupacion'] = 0;
             $valor_total_vacaciones = $dias_pendientes * $valor_base_diaria;
             $this->tabla_resumen['valor_total_vacaciones'] = $valor_total_vacaciones;
 
@@ -87,7 +104,10 @@ class Vacaciones implements Estrategia
 
             $this->set_periodo_causacion_vacaciones( $liquidacion['empleado'], $liquidacion['documento_nomina'] );
 
-            if ( $liquidacion['almacenar_registros'] )
+            if ($dias_pendientes > 0) {
+                \App\Nomina\Services\ConciliacionLibroVacaciones::asegurarHistoria($liquidacion['empleado']->id, $liquidacion['documento_nomina']->fecha);
+            }
+            if ( $liquidacion['almacenar_registros'] && $dias_pendientes > 0 )
             {
                 $this->actualizar_libro_vacaciones( $liquidacion['empleado'], $liquidacion['documento_nomina'], null );
             }
@@ -110,8 +130,9 @@ class Vacaciones implements Estrategia
                                                                     [ 'tipo_novedad_tnl', '=', 'vacaciones' ],
                                                                     [ 'cantidad_dias_amortizados', '=', 0 ]
                                                                 ] )
-                                                        ->get()
-                                                        ->first();
+                                                        ->where('estado', 'Activo')
+                                                        ->where('fecha_inicial_tnl', '<=', $liquidacion['documento_nomina']->lapso()->fecha_final)
+                                                        ->orderBy('fecha_inicial_tnl')->first();
 
         if ( is_null($programacion_vacaciones) )
         {
@@ -124,6 +145,23 @@ class Vacaciones implements Estrategia
         // El registro en el libro de vacaciones se creó al crear la programación de la vacación 
         $libro_vacaciones = LibroVacacion::where( 'novedad_tnl_id', $programacion_vacaciones->id )->get()->first();
 
+        if (!$libro_vacaciones || (int)$libro_vacaciones->nom_doc_encabezado_id > 0) {
+            throw new \RuntimeException('La programación no tiene libro pendiente válido o sus vacaciones ya fueron pagadas.');
+        }
+        \App\Nomina\Services\SoportesVacaciones::validar($programacion_vacaciones->fecha_inicial_tnl,
+            $libro_vacaciones->fecha_aviso, $libro_vacaciones->dias_compensados, $libro_vacaciones->soporte_compensacion);
+        $calendario = (new \App\Nomina\Services\CalculoFechaVacaciones())->calcular($liquidacion['empleado']->grupo_empleado_id,
+            $programacion_vacaciones->fecha_inicial_tnl, $libro_vacaciones->dias_pagados, $libro_vacaciones->dias_compensados);
+        if ($calendario['fecha_fin'] !== $programacion_vacaciones->fecha_final_tnl
+            || $calendario['dias_no_habiles'] != $libro_vacaciones->dias_no_habiles) {
+            throw new \RuntimeException('El calendario de la programación está desactualizado. Edite y guarde la programación pendiente para recalcular festivos antes de liquidar.');
+        }
+        if ($dias_pendientes < $libro_vacaciones->dias_pagados && trim((string)$libro_vacaciones->soporte_anticipo) === '') {
+            throw new \RuntimeException('Registre el soporte del acuerdo de vacaciones anticipadas antes de liquidar días aún no causados.');
+        }
+        $valor_base_diaria = $this->get_valor_base_diaria($liquidacion['empleado'], $programacion_vacaciones->fecha_inicial_tnl,
+            $liquidacion['documento_nomina']->tipo_liquidacion, $parametros_prestacion);
+        $this->tabla_resumen['valor_base_diaria'] = $valor_base_diaria;
         $this->tabla_resumen['fecha_inicial_disfrute'] = $programacion_vacaciones->fecha_inicial_tnl;
         $this->tabla_resumen['fecha_final_disfrute'] = $programacion_vacaciones->fecha_final_tnl;
 
@@ -142,6 +180,7 @@ class Vacaciones implements Estrategia
 
         $this->set_periodo_causacion_vacaciones( $liquidacion['empleado'], $liquidacion['documento_nomina'] );
         $this->aplicar_periodo_causado_previsto($libro_vacaciones);
+        $this->validarSolapamiento($liquidacion['empleado']->id, $libro_vacaciones->id);
         $this->actualizar_causacion_segun_programacion( $libro_vacaciones, $parametros_prestacion );
 
         $cantidad_dias_amortizar = $this->get_cantidad_dias_amortizar( $programacion_vacaciones, $liquidacion['documento_nomina'] );
@@ -201,6 +240,7 @@ class Vacaciones implements Estrategia
             return 0;
         }
 
+        $salarioFecha = method_exists($empleado, 'salario_para_fecha') ? $empleado->salario_para_fecha($fecha_final) : $empleado->sueldo;
         $valor_base_diaria = 0;
         $valor_base_diaria_sueldo = 0;
 
@@ -226,12 +266,12 @@ class Vacaciones implements Estrategia
         {
             case 'sueldo':
                 
-                $valor_base_diaria = $empleado->salario_x_dia();
+                $valor_base_diaria = ($salarioFecha / 30);
 
                 $this->tabla_resumen['descripcion_agrupacion'] = '';
-                $this->tabla_resumen['valor_acumulado_salario'] = $empleado->sueldo;
+                $this->tabla_resumen['valor_acumulado_salario'] = $salarioFecha;
                 $this->tabla_resumen['valor_acumulado_agrupacion'] = 0;
-                $this->tabla_resumen['valor_salario_x_dia'] = $empleado->salario_x_dia();
+                $this->tabla_resumen['valor_salario_x_dia'] = ($salarioFecha / 30);
                 $this->tabla_resumen['valor_agrupacion_x_dia'] = 0;
 
                 break;
@@ -248,9 +288,9 @@ class Vacaciones implements Estrategia
                 }
 
                 $this->tabla_resumen['descripcion_agrupacion'] = PrestacionSocial::get_agrupacion_validada($nom_agrupacion_id)->descripcion;
-                $this->tabla_resumen['valor_acumulado_salario'] = $empleado->sueldo;
+                $this->tabla_resumen['valor_acumulado_salario'] = $salarioFecha;
                 $this->tabla_resumen['valor_acumulado_agrupacion'] = $valor_acumulado_agrupacion;
-                $this->tabla_resumen['valor_salario_x_dia'] = $empleado->salario_x_dia();
+                $this->tabla_resumen['valor_salario_x_dia'] = ($salarioFecha / 30);
                 $this->tabla_resumen['valor_agrupacion_x_dia'] = $valor_agrupacion_x_dia;
 
                 if ( $valor_acumulado_agrupacion == 0 )
@@ -258,7 +298,7 @@ class Vacaciones implements Estrategia
                     $this->tabla_resumen['cantidad_dias'] = 0;
                 }
 
-                $valor_base_diaria = $empleado->salario_x_dia() + $valor_agrupacion_x_dia;
+                $valor_base_diaria = ($salarioFecha / 30) + $valor_agrupacion_x_dia;
                 break;
             
             case 'promedio_agrupacion':
@@ -386,35 +426,10 @@ class Vacaciones implements Estrategia
             return 0;
         }
 
-        $dias_pagados_vacaciones = LibroVacacion::where([
-                                                            ['nom_contrato_id','=',$empleado->id],
-                                                            ['periodo_pagado_hasta','<>','0000-00-00']
-                                                        ])
-                                                ->sum('dias_pagados');
-
-        if ( is_null($dias_pagados_vacaciones) )
-        {
-            $dias_pagados_vacaciones = 0;
-        }
-
-        $fecha_final_causacion = $this->get_fecha_final_causacion( $documento_nomina );
-
-        $dias_totales_laborados = PrestacionSocial::get_dias_reales_laborados( $empleado, $empleado->fecha_ingreso, $fecha_final_causacion );
-
-        $dias_calendario_laborados = PrestacionSocial::calcular_dias_laborados_calendario_30_dias( $empleado->fecha_ingreso, $fecha_final_causacion );
-        
-        $dias_adicionales_docente = 0;
-        // 22 = Profesor de establecimiento particular
-        if ( $empleado->tipo_cotizante == 22) {
-            $dias_adicionales_docente = $empleado->dias_laborados_adicionales_docentes(
-                $empleado->fecha_ingreso,
-                $fecha_final_causacion,
-                $dias_totales_laborados
-            );
-            $dias_totales_laborados += $dias_adicionales_docente;
-            $dias_calendario_laborados += $dias_adicionales_docente;
-        }
-
+        $fecha_final_causacion = $this->get_fecha_final_causacion($documento_nomina);
+        $dias_pagados_vacaciones = \App\Nomina\Services\SaldoVacaciones::diasPagados($empleado->id, $fecha_final_causacion);
+        $dias_totales_laborados = \App\Nomina\Services\SaldoVacaciones::causacion($empleado, $fecha_final_causacion);
+        $dias_calendario_laborados = PrestacionSocial::calcular_dias_laborados_calendario_30_dias($empleado->fecha_ingreso, $fecha_final_causacion);
         $dias_totales_no_laborados = $dias_calendario_laborados - $dias_totales_laborados;
         
         /*
@@ -491,10 +506,10 @@ class Vacaciones implements Estrategia
         {
             $periodo_pagado_hasta = $this->get_fecha_final_causacion( $documento_nomina );
         }else{
-            // 15 días de vacaciones por cada 360 días del año
-            // 24.35 días calendario por cada 1 día de vacaciones
-            $dias_calendario_vacaciones = $this->tabla_resumen['dias_habiles'] * (float)config('nomina.dias_calendario_por_dia_vacacion_legal');
-            $periodo_pagado_hasta = $this->sumar_dias_calendario_a_fecha( $periodo_pagado_desde, ($dias_calendario_vacaciones ) );
+            $diasReconocidos = $this->tabla_resumen['dias_habiles']
+                + (isset($this->tabla_resumen['dias_compensados']) ? $this->tabla_resumen['dias_compensados'] : 0);
+            $periodo_pagado_hasta = (new \App\Nomina\Services\PeriodoCausadoVacaciones())->fin($periodo_pagado_desde, $diasReconocidos);
+
         }
 
         $fecha_final_contrato = $this->get_fecha_final_contrato( $empleado );
@@ -545,13 +560,13 @@ class Vacaciones implements Estrategia
             LibroVacacion::create(
                                     [ 'nom_contrato_id' => $empleado->id ] +
                                     [ 'nom_doc_encabezado_id' => $documento_nomina->id ] +
-                                    [ 'novedad_tnl_id' => 0 ] +
+                                    [ 'novedad_tnl_id' => null ] +
                                     [ 'periodo_pagado_desde' => $this->tabla_resumen['periodo_pagado_desde'] ] +
                                     [ 'periodo_pagado_hasta' => $this->tabla_resumen['periodo_pagado_hasta'] ] +
                                     [ 'periodo_disfrute_vacacion_desde' => '0000-00-00' ] +
                                     [ 'periodo_disfrute_vacacion_hasta' => '0000-00-00' ] +
                                     [ 'dias_pagados' => $this->tabla_resumen['dias_pendientes'] ] +
-                                    [ 'dias_compensados' => 0 ] +
+                                    [ 'dias_compensados' => $this->tabla_resumen['dias_pendientes'] ] +
                                     [ 'dias_disfrutados' => 0 ] +
                                     [ 'dias_no_habiles' => 0 ] +
                                     [ 'valor_vacaciones' => $this->tabla_resumen['valor_total_vacaciones'] ]
@@ -601,7 +616,14 @@ class Vacaciones implements Estrategia
         Este método se ejecuta por cada registro del documento de nómina.
         Pueden haber liquidaciones de conceptos distintos a vacaciones 
     */
-    public function retirar( NomDocRegistro $registro )
+    public function retirar(NomDocRegistro $registro)
+    {
+        return \App\Nomina\Services\OperacionVacaciones::contrato($registro->nom_contrato_id, function () use ($registro) {
+            return $this->retirarInterno($registro);
+        });
+    }
+
+    protected function retirarInterno(NomDocRegistro $registro)
     {
         if ( $registro->encabezado_documento->tipo_liquidacion == 'terminacion_contrato' )
         {
@@ -634,7 +656,7 @@ class Vacaciones implements Estrategia
                                     ['nom_doc_encabezado_id' => $registro->nom_doc_encabezado_id ] + 
                                     ['nom_contrato_id' => $registro->nom_contrato_id ]
                                 )
-                            ->delete();
+                            ->get()->each(function ($libro) { $libro->delete(); });
 
             $registro->delete();
 
@@ -665,6 +687,14 @@ class Vacaciones implements Estrategia
 
         if ( $registro->nom_concepto_id == $parametros_prestacion->nom_concepto_id )
         {
+            $libroPago = LibroVacacion::where('novedad_tnl_id', $novedad->id)->first();
+            if (!$libroPago || (int)$libroPago->nom_doc_encabezado_id !== (int)$registro->nom_doc_encabezado_id) {
+                throw new \RuntimeException('Este registro solo amortiza tiempo. Retírelo desde la liquidación de nómina, sin retirar el pago de vacaciones.');
+            }
+            if (NomDocRegistro::where('novedad_tnl_id', $novedad->id)
+                ->where('nom_doc_encabezado_id', '<>', $registro->nom_doc_encabezado_id)->exists()) {
+                throw new \RuntimeException('Retire primero las amortizaciones de los otros documentos antes de retirar el pago inicial de vacaciones.');
+            }
             // 1. Actualiza programación de vacaciones (TNL)
             $programacion_vacaciones = ProgramacionVacacion::find( $novedad->id );
             $cantidad_dias_amortizar = $registro->cantidad_horas / ParametroLegal::horas_dia_laboral_para_fecha($registro->fecha);
@@ -691,4 +721,14 @@ class Vacaciones implements Estrategia
             $registro->delete();
         }
     }
+    protected function validarSolapamiento($contrato, $libro)
+    {
+        if (LibroVacacion::where('nom_contrato_id', $contrato)->where('id', '<>', $libro)
+            ->where('nom_doc_encabezado_id', '>', 0)
+            ->where('periodo_pagado_desde', '<=', $this->tabla_resumen['periodo_pagado_hasta'])
+            ->where('periodo_pagado_hasta', '>=', $this->tabla_resumen['periodo_pagado_desde'])->exists()) {
+            throw new \RuntimeException('El período causado se solapa con vacaciones ya registradas. Concilie el libro antes de liquidar.');
+        }
+    }
+
 }

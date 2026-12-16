@@ -38,7 +38,20 @@ class PrestacionesSocialesController extends TransaccionController
         Por cada empleado activo liquida los conceptos automáticos, las cuotas y préstamos
         Además actualiza el total de devengos y deducciones en el documento de nómina
     */
-    public function liquidacion( Request $request )
+    public function liquidacion(Request $request)
+    {
+        try {
+            return \App\Nomina\Services\OperacionVacaciones::documento($request->nom_doc_encabezado_id, function () use ($request) {
+                return $this->liquidacionSinTransaccion($request);
+            });
+        } catch (\InvalidArgumentException $e) {
+            return '<div class="alert alert-danger">'.e($e->getMessage()).'</div>';
+        } catch (\RuntimeException $e) {
+            return '<div class="alert alert-danger">'.e($e->getMessage()).'</div>';
+        }
+    }
+
+    protected function liquidacionSinTransaccion(Request $request)
     {
         $vista = '';
         $usuario = Auth::user();
@@ -77,16 +90,7 @@ class PrestacionesSocialesController extends TransaccionController
 
         foreach ($empleados_documento as $empleado)
         {
-            /**
-             * 51 = Trabajador de Tiempo Parcial
-             */
-            if ( in_array($empleado->tipo_cotizante, [51] )) {
-                continue;
-            }
-
-            if ( in_array($empleado->clase_contrato, ['por_turnos', 'labor_contratada'], true) ) {
-                continue;
-            }
+            if ($empleado->clase_contrato === 'labor_contratada') { continue; }
 
             $array_prestaciones_liquidadas->nom_doc_encabezado_id = $documento_nomina->id;
             $array_prestaciones_liquidadas->nom_contrato_id = $empleado->id;
@@ -139,7 +143,7 @@ class PrestacionesSocialesController extends TransaccionController
 
                         if ( is_null($concepto) )
                         {
-                            return $prestacion . '. La prestación no tiene un Concepto asociado. Favor revisar su parametrización';
+                            throw new \RuntimeException($prestacion . '. La prestación no tiene un concepto asociado; revise su parametrización.');
                         }
                         
                         $this->almacenar_linea_registro_documento( $documento_nomina, $empleado, $concepto, $valores[0], $usuario, $prestacion);
@@ -156,14 +160,14 @@ class PrestacionesSocialesController extends TransaccionController
                 $p++;
             }
             
-            $this->almacenar_prestaciones_liquidadas( $array_prestaciones_liquidadas );
+            if ($request->almacenar_registros) { $this->almacenar_prestaciones_liquidadas($array_prestaciones_liquidadas); }
         }
 
         $this->registros_procesados = 0;
 
         $core_empresa_id = $usuario->empresa_id;
 
-        $this->actualizar_totales_documento( (int)$request->nom_doc_encabezado_id );
+        if ($request->almacenar_registros) { $this->actualizar_totales_documento((int)$request->nom_doc_encabezado_id); }
 
         return $vista;
     }
@@ -174,7 +178,7 @@ class PrestacionesSocialesController extends TransaccionController
         $configuraciones_validadas = [];
 
         foreach ($empleados as $empleado) {
-            if (in_array($empleado->tipo_cotizante, [51]) || in_array($empleado->clase_contrato, ['por_turnos', 'labor_contratada'], true)) {
+            if ($empleado->clase_contrato === 'labor_contratada') {
                 continue;
             }
 
@@ -243,6 +247,19 @@ class PrestacionesSocialesController extends TransaccionController
 
     // Retiro de conceptos con modo liquidacion automatica
     public function retirar_liquidacion($doc_encabezado_id,$prestaciones)
+    {
+        try {
+            return \App\Nomina\Services\OperacionVacaciones::documento($doc_encabezado_id, function () use ($doc_encabezado_id, $prestaciones) {
+                return $this->retirar_liquidacionSinTransaccion($doc_encabezado_id, $prestaciones);
+            });
+        } catch (\InvalidArgumentException $e) {
+            return '<div class="alert alert-danger">'.e($e->getMessage()).'</div>';
+        } catch (\RuntimeException $e) {
+            return '<div class="alert alert-danger">'.e($e->getMessage()).'</div>';
+        }
+    }
+
+    protected function retirar_liquidacionSinTransaccion($doc_encabezado_id,$prestaciones)
     {
         $documento_nomina = NomDocEncabezado::find( $doc_encabezado_id );
 

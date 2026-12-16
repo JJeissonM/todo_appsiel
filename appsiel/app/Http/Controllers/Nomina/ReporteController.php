@@ -790,23 +790,7 @@ class ReporteController extends Controller
 
     public function get_dias_pendientes( $empleado, $fecha_corte )
     {
-        $dias_pagados_vacaciones = LibroVacacion::where([
-                                                            ['nom_contrato_id','=',$empleado->id],
-                                                            ['periodo_pagado_hasta','<>','0000-00-00']
-                                                        ])
-                                                ->sum('dias_pagados');
-        if ( is_null($dias_pagados_vacaciones) )
-        {
-            $dias_pagados_vacaciones = 0;
-        }
-
-        $dias_totales_laborados = $this->calcular_dias_laborados_calendario_30_dias( $empleado->fecha_ingreso, $fecha_corte );
-
-        $dias_totales_vacaciones = $dias_totales_laborados * 15 / 360;
-
-        $dias_pendientes = $dias_totales_vacaciones - $dias_pagados_vacaciones;
-
-        return $dias_pendientes;
+        return \App\Nomina\Services\SaldoVacaciones::pendientes($empleado, $fecha_corte);
     }
 
     public function calcular_dias_laborados_calendario_30_dias( $fecha_inicial, $fecha_final )

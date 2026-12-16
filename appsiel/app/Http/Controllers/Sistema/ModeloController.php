@@ -230,6 +230,14 @@ class ModeloController extends Controller
     */
     public function store(Request $request)
     {
+        $modelo = Modelo::findOrFail($request->url_id_modelo);
+        return \App\Nomina\Services\OperacionVacaciones::formulario($modelo->name_space, $request, null, function () use ($request) {
+            return $this->storeSinTransaccion($request);
+        });
+    }
+
+    protected function storeSinTransaccion(Request $request)
+    {
         $datos = $request->all(); // Datos originales
 
         // Se crea un nuevo registro para el ID del modelo enviado en el request 
@@ -429,6 +437,14 @@ class ModeloController extends Controller
 
     //     A L M A C E N A R  LA MODIFICACION DE UN REGISTRO
     public function update(Request $request, $id)
+    {
+        $modelo = Modelo::findOrFail($request->url_id_modelo);
+        return \App\Nomina\Services\OperacionVacaciones::formulario($modelo->name_space, $request, $id, function () use ($request, $id) {
+            return $this->updateSinTransaccion($request, $id);
+        });
+    }
+
+    protected function updateSinTransaccion(Request $request, $id)
     {
 
         $datos = $request->all(); // Datos originales

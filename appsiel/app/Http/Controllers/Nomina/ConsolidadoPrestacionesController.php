@@ -163,12 +163,6 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 $fecha_fin_trabajo = min($fecha_fin_trabajo, $empleado->contrato_hasta);
             }
             
-            /**
-             * 51 = Trabajador de Tiempo Parcial
-             */
-            if ( in_array($empleado->tipo_cotizante, [51] )) {
-                continue;
-            }
 
             $prestaciones = [ 'vacaciones', 'prima_legal', 'cesantias', 'intereses_cesantias'];
             foreach( $prestaciones as $key => $prestacion )

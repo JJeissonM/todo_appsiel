@@ -43,7 +43,7 @@ class PeriodoCausadoPrevistoVacacionesTest extends TestCase
         DB::statement('CREATE TABLE nom_contratos (id INTEGER PRIMARY KEY, grupo_empleado_id INTEGER)');
         DB::statement('CREATE TABLE nom_parametros_liquidacion_prestaciones_sociales (id INTEGER PRIMARY KEY, grupo_empleado_id INTEGER, concepto_prestacion TEXT, nom_concepto_id INTEGER)');
         DB::statement('CREATE TABLE nom_conceptos (id INTEGER PRIMARY KEY)');
-        DB::statement('CREATE TABLE nom_novedades_tnl (id INTEGER PRIMARY KEY, nom_contrato_id INTEGER, tipo_novedad_tnl TEXT, fecha_final_tnl TEXT, cantidad_dias_tnl REAL, cantidad_horas_tnl REAL, cantidad_dias_pendientes_amortizar REAL, nom_concepto_id INTEGER, estado TEXT, created_at TEXT, updated_at TEXT)');
+        DB::statement('CREATE TABLE nom_novedades_tnl (id INTEGER PRIMARY KEY, nom_contrato_id INTEGER, tipo_novedad_tnl TEXT, fecha_inicial_tnl TEXT, fecha_final_tnl TEXT, cantidad_dias_tnl REAL, cantidad_horas_tnl REAL, cantidad_dias_pendientes_amortizar REAL, nom_concepto_id INTEGER, estado TEXT, created_at TEXT, updated_at TEXT)');
         DB::table('nom_contratos')->insert(['id'=>1,'grupo_empleado_id'=>1]);
         DB::table('nom_parametros_liquidacion_prestaciones_sociales')->insert(['id'=>1,'grupo_empleado_id'=>1,'concepto_prestacion'=>'vacaciones','nom_concepto_id'=>28]);
         DB::table('nom_conceptos')->insert(['id'=>28]);

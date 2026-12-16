@@ -5,6 +5,9 @@
 			<strong>Liquidación de Vacaciones</strong>
 		</h4>
 
+        @if(!empty($tabla_resumen['dias_anticipados_no_descontados']))
+            <div class="alert alert-warning">Saldo anticipado: {{ number_format($tabla_resumen['dias_anticipados_no_descontados'], 2, ',', '.') }} días. No se genera descuento automático al terminar el contrato.</div>
+        @endif
 		@include( 'nomina.incluir.tabla_datos_empleado', compact( 'empleado' ) )
 		<?php
 			

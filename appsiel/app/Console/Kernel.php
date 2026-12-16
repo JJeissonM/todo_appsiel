@@ -13,6 +13,7 @@ class Kernel extends ConsoleKernel
      * @var array
      */
     protected $commands = [
+        Commands\ConciliarLibroVacaciones::class,
         Commands\RetryWebsiteBookingEmails::class,
         Commands\ReconstruirRetenciones::class,
         // Commands\Inspire::class,

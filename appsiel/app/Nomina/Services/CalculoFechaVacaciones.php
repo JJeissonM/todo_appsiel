@@ -2,12 +2,13 @@
 
 namespace App\Nomina\Services;
 
-use App\Nomina\DiaFestivo;
 use App\Nomina\ParametroLiquidacionPrestacionesSociales;
 use Carbon\Carbon;
 
 class CalculoFechaVacaciones
 {
+    private $calendario;
+
     /**
      * Calcula el último día de vacaciones según la parametrización del grupo.
      *
@@ -17,6 +18,7 @@ class CalculoFechaVacaciones
      */
     public function calcular($grupoEmpleadoId, $fechaInicial, $cantidadDiasTomados, $diasCompensados)
     {
+        $this->calendario = new CalendarioLaboralColombia();
         $parametro = ParametroLiquidacionPrestacionesSociales::where('concepto_prestacion', 'vacaciones')
             ->where('grupo_empleado_id', (int) $grupoEmpleadoId)
             ->first();
@@ -105,6 +107,6 @@ class CalculoFechaVacaciones
             return true;
         }
 
-        return DiaFestivo::where('fecha', $fecha->format('Y-m-d'))->exists();
+        return $this->calendario->esFestivo($fecha->format('Y-m-d'));
     }
 }

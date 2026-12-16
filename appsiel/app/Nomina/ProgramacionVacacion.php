@@ -110,6 +110,8 @@ class ProgramacionVacacion extends Model
 
     public function validar_datos_actualizacion($request, $controller, $id)
     {
+        try { $this->asegurarEditable($id); }
+        catch (\RuntimeException $e) { $this->generarErrorValidacion($request, $controller, $e->getMessage()); }
         $this->validarDatosFormulario($request, $controller, $id);
     }
 
@@ -128,7 +130,10 @@ class ProgramacionVacacion extends Model
         ]);
 
         try {
+            \App\Nomina\Services\SoportesVacaciones::validar($request->fecha_inicial_tnl, $request->fecha_aviso,
+                $request->dias_compensados, $request->soporte_compensacion);
             $calculo = $this->calcularDatosProgramacion($request->all(), $request->nom_contrato_id);
+            $this->asegurarSinSolapamiento(array_merge($request->all(), $calculo), $request->nom_contrato_id, $id);
         } catch (\InvalidArgumentException $e) {
             $request->merge(['validacion_programacion_vacaciones' => 'invalida']);
             $controller->validate($request, [
@@ -213,7 +218,16 @@ class ProgramacionVacacion extends Model
 
     public function store_adicional($datos, $registro)
     {
+        return \App\Nomina\Services\OperacionVacaciones::contrato($registro->nom_contrato_id, function () use ($datos, $registro) {
+
+            return $this->store_adicionalInterno($datos, $registro);
+        });
+    }
+
+    protected function store_adicionalInterno($datos, $registro)
+    {
         $datos = array_merge($datos, $this->calcularDatosProgramacion($datos, $registro->nom_contrato_id));
+        $this->asegurarSinSolapamiento($datos, $registro->nom_contrato_id, $registro->id);
         $libro = LibroVacacion::reserva_para_programacion($registro->nom_contrato_id, $datos['fecha_inicial_tnl']);
         if (is_null($libro)) { $libro = new LibroVacacion; }
         $libro->fill([
@@ -226,6 +240,12 @@ class ProgramacionVacacion extends Model
             'dias_no_habiles' => $datos['dias_no_habiles'],
             'dias_disfrutados' => $datos['dias_disfrutados']
         ]);
+        foreach (['fecha_aviso','soporte_compensacion','soporte_anticipo'] as $campo) {
+            if (isset($datos[$campo])) { $libro->$campo = $datos[$campo]; }
+        }
+        $libro->nom_doc_encabezado_id = 0;
+        $libro->periodo_pagado_desde = $libro->periodo_pagado_hasta = '0000-00-00';
+        $libro->valor_vacaciones = 0;
         $libro->save();
 
         $empleado = NomContrato::find($registro->nom_contrato_id);
@@ -243,6 +263,11 @@ class ProgramacionVacacion extends Model
         $registro->nom_concepto_id = $concepto->id;
         $registro->estado = 'Activo';
         $registro->save();
+    }
+
+    public function get_campos_adicionales_create($campos)
+    {
+        return \App\Nomina\Services\SoportesVacaciones::campos($campos);
     }
 
     public function get_campos_adicionales_edit($lista_campos, $registro)
@@ -268,7 +293,7 @@ class ProgramacionVacacion extends Model
             }
         }
 
-        return $lista_campos;
+        return \App\Nomina\Services\SoportesVacaciones::campos($lista_campos, $libro_vacaciones);
     }
 
     public function show_adicional($lista_campos, $registro)
@@ -301,9 +326,18 @@ class ProgramacionVacacion extends Model
 
     public function update_adicional($datos, $id)
     {
+        return \App\Nomina\Services\OperacionVacaciones::contrato(self::findOrFail($id)->nom_contrato_id, function () use ($datos, $id) {
+            $this->asegurarEditable($id);
+            return $this->update_adicionalInterno($datos, $id);
+        });
+    }
+
+    protected function update_adicionalInterno($datos, $id)
+    {
         $programacion = self::findOrFail($id);
         $datos = array_merge($datos, $this->calcularDatosProgramacion($datos, $programacion->nom_contrato_id));
 
+        $this->asegurarSinSolapamiento($datos, $programacion->nom_contrato_id, $id);
         $programacion->fecha_final_tnl = $datos['fecha_final_tnl'];
         $programacion->cantidad_dias_tnl = $datos['cantidad_dias_tnl'];
         $programacion->cantidad_horas_tnl = $datos['cantidad_horas_tnl'];
@@ -320,11 +354,17 @@ class ProgramacionVacacion extends Model
         $libro_vacaciones->dias_compensados = $datos['dias_compensados'];
         $libro_vacaciones->dias_no_habiles = $datos['dias_no_habiles'];
         $libro_vacaciones->dias_disfrutados = $datos['dias_disfrutados'];
+        foreach (['fecha_aviso','soporte_compensacion','soporte_anticipo'] as $campo) {
+            if (isset($datos[$campo])) { $libro_vacaciones->$campo = $datos[$campo]; }
+        }
         $libro_vacaciones->save();
     }
 
     public function validar_eliminacion($id)
     {
+        if (LibroVacacion::where('novedad_tnl_id', $id)->where('nom_doc_encabezado_id', '>', 0)->exists()) {
+            return 'La programación ya tiene vacaciones liquidadas.';
+        }
         if (ProgramacionVacacion::find($id)->cantidad_dias_amortizados != 0) {
             return 'Ya tiene días amortizados.';
         }
@@ -340,11 +380,48 @@ class ProgramacionVacacion extends Model
         foreach ($tablas as $una_tabla) {
             $registro = DB::table($una_tabla->tabla)->where($una_tabla->llave_foranea, $id)->get();
 
-            if (!empty($registro)) {
+            if (count($registro) > 0) {
                 return $una_tabla->mensaje;
             }
         }
 
         return 'ok';
     }
+    protected function asegurarSinSolapamiento(array $datos, $contrato, $id = null)
+    {
+        $consulta = self::where('nom_contrato_id', $contrato)->where('tipo_novedad_tnl', 'vacaciones')
+            ->where('estado', 'Activo')->where('fecha_inicial_tnl', '<=', $datos['fecha_final_tnl'])
+            ->where('fecha_final_tnl', '>=', $datos['fecha_inicial_tnl']);
+        if ($id) { $consulta->where('id', '<>', $id); }
+        if ($consulta->exists()) {
+            throw new \InvalidArgumentException('El descanso se solapa con otra programación activa de vacaciones del contrato.');
+        }
+    }
+
+    public function asegurarEditable($id)
+    {
+        $programacion = self::findOrFail($id);
+        if ((float)$programacion->cantidad_dias_amortizados != 0
+            || LibroVacacion::where('novedad_tnl_id', $id)->where('nom_doc_encabezado_id', '>', 0)->exists()
+            || NomDocRegistro::where('novedad_tnl_id', $id)->exists()) {
+            throw new \RuntimeException('Retire primero la liquidación y sus amortizaciones antes de editar las vacaciones.');
+        }
+    }
+
+    public function eliminar_con_dependencias()
+    {
+        return \App\Nomina\Services\OperacionVacaciones::contrato($this->nom_contrato_id, function () {
+            $this->asegurarEditable($this->id);
+            foreach (LibroVacacion::where('novedad_tnl_id', $this->id)->get() as $libro) {
+                // Conservar la referencia indicada por el usuario, sin dejar TNL huérfana.
+                if ($libro->periodo_causado_previsto_desde) {
+                    $libro->novedad_tnl_id = null;
+                    $libro->dias_pagados = $libro->dias_disfrutados = $libro->dias_compensados = $libro->dias_no_habiles = 0;
+                    $libro->save();
+                } else { $libro->delete(); }
+            }
+            $this->delete();
+        });
+    }
+
 }

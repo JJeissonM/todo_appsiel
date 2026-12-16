@@ -91,6 +91,17 @@ class NominaController extends TransaccionController
     */
     public function liquidacion($id)
     {
+        try {
+            return \App\Nomina\Services\OperacionVacaciones::documento($id, function () use ($id) {
+                return $this->liquidacionSinTransaccion($id);
+            });
+        } catch (\RuntimeException $e) {
+            return '<div class="alert alert-danger">'.e($e->getMessage()).'</div>';
+        }
+    }
+
+    protected function liquidacionSinTransaccion($id)
+    {
         $this->registros_procesados = 0;
 
         $usuario = Auth::user();
@@ -418,6 +429,17 @@ class NominaController extends TransaccionController
 
     // Retiro de conceptos con modo liquidacion automatica
     public function retirar_liquidacion($id)
+    {
+        try {
+            return \App\Nomina\Services\OperacionVacaciones::documento($id, function () use ($id) {
+                return $this->retirar_liquidacionSinTransaccion($id);
+            });
+        } catch (\RuntimeException $e) {
+            return '<div class="alert alert-danger">'.e($e->getMessage()).'</div>';
+        }
+    }
+
+    protected function retirar_liquidacionSinTransaccion($id)
     {
         $documento_nomina = NomDocEncabezado::find( $id );
 
