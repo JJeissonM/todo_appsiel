@@ -159,13 +159,14 @@ class OrdenCompraEdicionTest extends TestCase
         $datos=['orden_compra_id'=>$orden->id,'orden_version'=>$this->service->version($orden), 'inv_bodega_id'=>$bodega,
             'url_id'=>9,'lineas_registros'=>json_encode([[
                 'inv_producto_id'=>$linea->inv_producto_id,'inv_motivo_id'=>11,'inv_bodega_id'=>$bodega,
-                'cantidad'=>$linea->cantidad,'costo_unitario'=>$linea->base_impuesto/$linea->cantidad,'costo_total'=>$linea->base_impuesto,
+                'cantidad'=>999,'costo_unitario'=>1,'costo_total'=>999,
             ]])];
         $response=app(App\Http\Controllers\Compras\OrdenCompraController::class)->entrada_almacen(new Request($datos));
         $this->assertEquals(302,$response->getStatusCode());
         $orden=$orden->fresh(); $this->assertEquals('Cumplida',$orden->estado);
         $this->assertNotEmpty($orden->entrada_almacen_id);
         $this->assertEquals(225, App\Inventarios\InvDocRegistro::where('inv_doc_encabezado_id',$orden->entrada_almacen_id)->sum('costo_total'));
+        $this->assertEquals(2.5, App\Inventarios\InvDocRegistro::where('inv_doc_encabezado_id',$orden->entrada_almacen_id)->sum('cantidad'));
         $this->assertNotEmpty($this->service->motivoBloqueo($orden));
     }
 
@@ -179,6 +180,9 @@ class OrdenCompraEdicionTest extends TestCase
         if ($ruta = getenv('ORDEN_COMPRA_EDIT_HTML')) file_put_contents($ruta, $response->getContent());
         $response=$this->call('GET',$url.'?id=9&id_modelo=177&id_transaccion=6');
         $this->assertEquals(200,$response->getStatusCode()); $this->assertContains('/edit?', $response->getContent());
+        $this->assertNotContains('name="dcantidad_', $response->getContent());
+        $this->assertNotContains('name="dpreciounitario_', $response->getContent());
+        $this->assertNotContains('compras_get_formulario_edit_registro', $response->getContent());
         $this->orden->estado='Cumplida'; $this->orden->save();
         $response=$this->call('GET',$url.'?id=9&id_modelo=177&id_transaccion=6');
         $this->assertEquals(200,$response->getStatusCode()); $this->assertNotContains('/edit?', $response->getContent());

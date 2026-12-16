@@ -220,7 +220,18 @@ class OrdenCompraController extends TransaccionController
             $ea_tipo_transaccion_id = $parametros['ea_tipo_transaccion_id'];
             $ea_tipo_doc_app_id = $parametros['ea_tipo_doc_app_id'];
 
-            $lineas_registros = json_decode($request->lineas_registros);
+            // La recepción utiliza las cantidades y costos guardados en la orden.
+            $lineas_registros = [];
+            foreach (ComprasDocRegistro::where('compras_doc_encabezado_id', $orden->id)->lockForUpdate()->get() as $linea) {
+                $lineas_registros[] = (object) [
+                    'inv_producto_id' => $linea->inv_producto_id,
+                    'inv_motivo_id' => $linea->inv_motivo_id,
+                    'inv_bodega_id' => (int) $request->inv_bodega_id,
+                    'cantidad' => $linea->cantidad,
+                    'costo_unitario' => $linea->cantidad > 0 ? $linea->base_impuesto / $linea->cantidad : 0,
+                    'costo_total' => $linea->base_impuesto,
+                ];
+            }
         
             $request['core_tipo_transaccion_id'] = $ea_tipo_transaccion_id;
             $request['core_tipo_doc_app_id'] = $ea_tipo_doc_app_id;
