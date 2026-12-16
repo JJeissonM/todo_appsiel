@@ -245,7 +245,7 @@
 
 			    	var url = '../compras_consultar_proveedores';
 
-					$.get( url, { texto_busqueda: $(this).val(), campo_busqueda: campo_busqueda } )
+					$.get( url, { texto_busqueda: $(this).val(), campo_busqueda: campo_busqueda, url_id: $('#url_id').val() } )
 						.done(function( data ) {
 							// Se llena el DIV con las sugerencias que arooja la consulta
 			                $('#div_list_suggestions').show().html(data);
