@@ -2,101 +2,41 @@
 
 namespace App\Http\Controllers\web;
 
-use App\Core\Configuracion;
 use App\web\Configuraciones;
-use Illuminate\Http\Request;
-
-use App\Http\Requests;
-use App\Http\Controllers\Controller;
 use App\web\Configuracionfuente;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ConfiguracionesController extends Controller
 {
-
-    public function index()
-    {
-    }
+    public function index() {}
 
     public function store(Request $request)
     {
-
-        $fuentes = null;
-        foreach ($request->fuentes as $f) {
-            if ($f != '') {
-                $fuentes[] = $f;
-            }
-        }
-
-        $conf = new Configuraciones($request->all());
-        $flag = $conf->save();
-
-
-
-        if ($flag) {
-            //guardamos las fuentes
-            $total = count($fuentes);
-            $guardadas = 0;
-            foreach ($fuentes as $f) {
-                $cf = new Configuracionfuente();
-                $cf->fuente_id = $f;
-                $cf->configuracion_id = $conf->id;
-                if ($cf->save()) {
-                    $guardadas = $guardadas + 1;
-                }
-            }
-            $message = 'Configuración almacenada correctamente, además se guardaron ' . $guardadas . '/' . $total . ' fuentes';
-            return redirect()->back()
-                ->with('flash_message', $message);
-        } else {
-            $message = 'Error inesperado, por favor intente nuevamente mas tarde';
-            return redirect()->back()
-                ->with('mensaje_error', $message);
-        }
+        return $this->saveConfiguration($request, new Configuraciones);
     }
 
     public function update(Request $request, $id)
     {
+        return $this->saveConfiguration($request, Configuraciones::findOrFail($id));
+    }
 
-        $fuentes = null;
-        foreach ($request->fuentes as $f) {
-            if ($f != '') {
-                $fuentes[] = $f;
+    private function saveConfiguration(Request $request, Configuraciones $configuration)
+    {
+        $rules = array('fuentes'=>'array', 'fuentes.*'=>'exists:pw_fuentes,id');
+        foreach (array('color_primario','color_segundario','color_terciario') as $field) $rules[$field] = 'required|regex:/^#[a-fA-F0-9]{6}$/';
+        $this->validate($request, $rules);
+        DB::transaction(function () use ($request, $configuration) {
+            $configuration->fill($request->only('color_primario','color_segundario','color_terciario'));
+            $configuration->save();
+            // Al cambiar solo colores no se eliminan fuentes utilizadas por los componentes.
+            if ($request->has('fuentes')) {
+                $selected = array_values(array_unique(array_filter((array)$request->input('fuentes'))));
+                Configuracionfuente::where('configuracion_id', $configuration->id)->whereNotIn('fuente_id', $selected)->delete();
+                foreach ($selected as $source) Configuracionfuente::firstOrCreate(array('fuente_id'=>$source, 'configuracion_id'=>$configuration->id));
             }
-        }
-
-        $conf = Configuraciones::find($id);
-        $conf->fill($request->all());
-        $flag = $conf->save();
-
-
-
-        if ($flag) {
-            //eliminamos las fuentes que había
-            $fuentesya = Configuracionfuente::where('configuracion_id', $id)->get();
-            if (count($fuentesya) > 0) {
-                foreach ($fuentesya as $fy) {
-                    $fy->delete();
-                }
-            }
-            //guardamos las nuevas fuentes
-            $total = count($fuentes);
-            $guardadas = 0;
-            foreach ($fuentes as $f) {
-                $cf = new Configuracionfuente();
-                $cf->fuente_id = $f;
-                $cf->configuracion_id = $conf->id;
-                if ($cf->save()) {
-                    $guardadas = $guardadas + 1;
-                }
-            }
-            $message = 'Configuración modificada
-             correctamente, además se guardaron ' . $guardadas . '/' . $total . ' fuentes';
-            return redirect()->back()
-                ->with('flash_message', $message);
-        } else {
-            $message = 'Error inesperado, por favor intente nuevamente mas tarde';
-            return redirect()->back()
-                ->with('mensaje_error', $message);
-        }
+        });
+        return redirect()->back()->with('flash_message', 'Configuración almacenada correctamente.');
     }
 }

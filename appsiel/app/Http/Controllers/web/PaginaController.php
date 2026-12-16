@@ -226,6 +226,8 @@ class PaginaController extends Controller
         if (count($widgets) > 0) {
             foreach ($widgets as $widget) {
                 if (!$widget->seccion) continue;
+                // La plantilla hotelera presenta la navegación y el pie globales una vez.
+                if ($pagina->template === 'hotel' && in_array($widget->seccion->codigo, array('navigation','footer'))) continue;
                 $factory = new FactoryCompents($widget->seccion, $widget->id);
 
                 $componente = $factory();

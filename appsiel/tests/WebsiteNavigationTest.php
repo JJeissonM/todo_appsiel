@@ -7,6 +7,7 @@ use App\web\Fuente;
 
 class WebsiteNavigationTest extends TestCase
 {
+    private $temporaryFiles = array();
     protected function setUp()
     {
         parent::setUp();
@@ -19,6 +20,7 @@ class WebsiteNavigationTest extends TestCase
     protected function tearDown()
     {
         DB::rollBack();
+        foreach ($this->temporaryFiles as $path) if (is_file($path)) unlink($path);
         parent::tearDown();
     }
 
@@ -41,6 +43,7 @@ class WebsiteNavigationTest extends TestCase
             'background'=>json_encode(array('background_0'=>'#574696','background_1'=>'#42A3DC')),
             'logo'=>json_encode(array('imagen_logo'=>'','altura_logo'=>50,'anchura_logo'=>80)),
         ));
+        App\web\Navegacion::orderBy('id')->first()->update(array('configuracionfuente_id'=>null));
         $this->get('/navegacion/create?id=10&id_modelo=0')->assertResponseOk();
         $html = $this->response->getContent();
         $this->assertContains('Vista Previa del Menú de Navegación', $html);
@@ -100,5 +103,139 @@ class WebsiteNavigationTest extends TestCase
         $this->assertEquals(70, $logo['altura_logo']);
         $this->assertEquals(1, $nav->fixed);
         $this->assertEquals($widgetId, $nav->widget_id);
+    }
+
+    private function logoFile($valid = true)
+    {
+        $path = tempnam(sys_get_temp_dir(), 'cms-nav-logo-');
+        $this->temporaryFiles[] = $path;
+        file_put_contents($path, $valid ? base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8ioAAAAASUVORK5CYII=') : '<?php echo "invalid";');
+        return new Illuminate\Http\UploadedFile($path, $valid ? 'logo.png' : 'logo.php', $valid ? 'image/png' : 'text/plain', null, null, true);
+    }
+
+    public function test_crear_navegacion_con_logo_lo_almacena_en_cms_media()
+    {
+        $this->call('POST', '/navegacion/store', $this->navigationData(), array(), array('imagen_logo'=>$this->logoFile()));
+        $nav = App\web\Navegacion::orderBy('id','desc')->firstOrFail();
+        $logo = json_decode($nav->logo, true);
+        if (strpos($logo['imagen_logo'],'cms-media/') === 0) $this->temporaryFiles[] = storage_path('app/'.$logo['imagen_logo']);
+        $this->assertResponseStatus(302);
+        $this->assertSessionHas('flash_message');
+        $this->assertRegExp('#^cms-media/[A-Za-z0-9]{40}\.png$#', $logo['imagen_logo']);
+        $this->assertFileExists(storage_path('app/'.$logo['imagen_logo']));
+        $this->get('/'.$logo['imagen_logo'])->assertResponseOk();
+        $this->assertEquals('image/png',$this->response->headers->get('Content-Type'));
+    }
+
+    public function test_actualizar_logo_no_depende_de_permisos_en_img_logos()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $data = $this->navigationData();
+        $data['altura_logo'] = 65;
+        $this->call('PUT', '/navegacion/'.$nav->id, $data, array(), array('imagen_logo'=>$this->logoFile()));
+        $logo = json_decode(App\web\Navegacion::find($nav->id)->logo, true);
+        if (strpos($logo['imagen_logo'],'cms-media/') === 0) $this->temporaryFiles[] = storage_path('app/'.$logo['imagen_logo']);
+        $this->assertResponseStatus(302);
+        $this->assertRegExp('#^cms-media/[A-Za-z0-9]{40}\.png$#', $logo['imagen_logo']);
+        $this->assertEquals(65,$logo['altura_logo']);
+        $this->get('/navegacion/create?id=10')->assertResponseOk();
+        $this->assertContains(asset($logo['imagen_logo']), $this->response->getContent());
+        $this->get('/sitio-inicio-hotel')->assertResponseOk();
+        $this->assertContains(asset($logo['imagen_logo']), $this->response->getContent());
+    }
+
+    public function test_logo_invalido_no_modifica_la_configuracion()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $before = $nav->getAttributes();
+        $this->call('PUT', '/navegacion/'.$nav->id, $this->navigationData(), array(), array('imagen_logo'=>$this->logoFile(false)));
+        $this->assertResponseStatus(302);
+        $this->assertSessionHasErrors('imagen_logo');
+        $this->assertEquals($before,App\web\Navegacion::find($nav->id)->getAttributes());
+    }
+
+    public function test_segundo_color_vacio_se_guarda_null_y_muestra_fondo_solido()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $data = $this->navigationData();
+        $data['background'] = array('#123456', '');
+        $this->put('/navegacion/'.$nav->id, $data)->assertResponseStatus(302);
+        $this->assertSessionHas('flash_message');
+        $background = json_decode(App\web\Navegacion::find($nav->id)->background, true);
+        $this->assertSame(array('background_0'=>'#123456','background_1'=>null), $background);
+        $this->get('/sitio-inicio-hotel')->assertResponseOk();
+        $this->assertContains('.hotel-header{background:#123456;', $this->response->getContent());
+        $this->get('/navegacion/create?id=10')->assertResponseOk();
+        $document = new DOMDocument;
+        @$document->loadHTML($this->response->getContent());
+        $xpath = new DOMXPath($document);
+        $this->assertEquals(1, $xpath->query('//input[@id="background2"][@disabled]')->length);
+        $this->assertEquals(1, $xpath->query('//input[@data-color-input="background2"][@checked]')->length);
+    }
+
+    public function test_colores_null_permiten_fondo_transparente_y_texto_heredado()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $data = $this->navigationData();
+        $data['background'] = array(null, null);
+        $data['color'] = null;
+        $this->put('/navegacion/'.$nav->id, $data)->assertResponseStatus(302);
+        $this->assertSessionHas('flash_message');
+        $nav = App\web\Navegacion::find($nav->id);
+        $this->assertNull($nav->color);
+        $this->assertSame(array('background_0'=>null,'background_1'=>null), json_decode($nav->background,true));
+        $this->get('/sitio-inicio-hotel')->assertResponseOk();
+        $this->assertContains('.hotel-header{background:transparent;color:inherit}', $this->response->getContent());
+        $this->get('/navegacion/create?id=10')->assertResponseOk();
+        $this->assertContains('background-color: transparent', $this->response->getContent());
+    }
+
+    public function test_color_definido_invalido_se_rechaza()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $data = $this->navigationData();
+        $data['background'] = array('#123456', 'invalid');
+        $this->put('/navegacion/'.$nav->id, $data)->assertResponseStatus(302);
+        $this->assertSessionHasErrors('background.1');
+        $this->assertSame($nav->background, App\web\Navegacion::find($nav->id)->background);
+    }
+
+    public function test_tamano_del_menu_se_guarda_y_aplica_en_vista_previa_y_sitio()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $this->put('/navegacion/'.$nav->id, array_merge($this->navigationData(), array('menu_font_size'=>22)))->assertResponseStatus(302);
+        $this->assertSessionHas('flash_message');
+        $this->assertEquals(22, App\web\Navegacion::find($nav->id)->menu_font_size);
+        $this->get('/navegacion/create?id=10')->assertResponseOk();
+        $this->assertContains('font-size: 22px !important;', $this->response->getContent());
+        $document = new DOMDocument;
+        @$document->loadHTML($this->response->getContent());
+        $xpath = new DOMXPath($document);
+        $this->assertEquals(1, $xpath->query('//input[@name="menu_font_size"][@value="22"]')->length);
+        $this->get('/sitio-habitaciones')->assertResponseOk();
+        $this->assertContains('.hotel-header nav{font-size:22px}', $this->response->getContent());
+    }
+
+    public function test_tamano_vacio_restaura_predeterminado_y_omitirlo_conserva_valor()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        $nav->menu_font_size = 22;
+        $nav->save();
+        $this->put('/navegacion/'.$nav->id, $this->navigationData())->assertResponseStatus(302);
+        $this->assertEquals(22, App\web\Navegacion::find($nav->id)->menu_font_size);
+        $this->put('/navegacion/'.$nav->id, array_merge($this->navigationData(), array('menu_font_size'=>'')))->assertResponseStatus(302);
+        $this->assertNull(App\web\Navegacion::find($nav->id)->menu_font_size);
+        $this->get('/sitio-habitaciones')->assertResponseOk();
+        $this->assertNotContains('.hotel-header nav{font-size:', $this->response->getContent());
+    }
+
+    public function test_tamano_invalido_no_modifica_la_navegacion()
+    {
+        $nav = App\web\Navegacion::firstOrFail();
+        foreach (array(9, 49, 'grande', '18.5') as $value) {
+            $this->put('/navegacion/'.$nav->id, array_merge($this->navigationData(), array('menu_font_size'=>$value)))->assertResponseStatus(302);
+            $this->assertSessionHasErrors('menu_font_size');
+            $this->assertEquals($nav->getAttributes(), App\web\Navegacion::find($nav->id)->getAttributes());
+        }
     }
 }

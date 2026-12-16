@@ -116,10 +116,23 @@ Ejemplos de uso:
 | Html personalizado | Contenido y estructura propios de una página. |
 | Reservas hoteleras Online | Consulta de disponibilidad y registro de reservas del hotel. |
 
-En las páginas instaladas por el seeder hotelero, el contenido principal se edita
-mediante **Html personalizado**. Ese editor contiene marcado HTML: conserva la
-estructura al cambiar textos o enlaces y solicita apoyo técnico para cambios de
-maquetación, estilos o scripts.
+El sitio hotelero se instala con bloques nativos del CMS. No necesitas editar HTML ni CSS para su operación habitual:
+
+| Página | Secciones que debes editar |
+| --- | --- |
+| Inicio | Quienes somos para la presentación; Servicios para habitaciones, beneficios y enlaces de reserva. |
+| Habitaciones | Servicios y sus ítems: título, descripción, icono o imagen y enlace. |
+| Servicios | Servicios y sus ítems. |
+| Nosotros | Quienes somos: título, descripción, reseña e imagen. |
+| Contacto | Contáctenos: nombre, dirección, teléfono, ciudad y correo. |
+| Reservas | Reservas hoteleras Online. |
+| Políticas de reserva | Preguntas Frecuentes y sus preguntas/respuestas. |
+
+Abre **Estructura → Páginas y secciones**, elige la página, localiza el bloque y abre su configuración. Los ítems de **Servicios** se administran dentro de su propio bloque. La oferta de habitaciones se copia al instalar; revisa esos ítems si cambia la operación hotelera.
+
+Para cambiar los colores, abre **Configuraciones generales** desde el panel de Página Web. El color primario se aplica a textos principales y botones, el secundario a acentos y el terciario a superficies destacadas, incluida la referencia de reserva. La confirmación utiliza la misma configuración.
+
+La navegación y el pie tienen colores propios en **Estructura → Navegación** y **Estructura → Pie de página**. El pie también ofrece **Sin color** en los fondos y el texto: guarda valores nulos, usa transparencia para los fondos vacíos y hereda el texto del sitio. Puedes desmarcarlo para volver a elegir un color. En Navegación, marca **Sin color** para guardar ese color como nulo. Con un solo color de fondo se muestra un fondo sólido; sin ambos, transparente. El texto sin color hereda el del sitio. Desmarca la opción para volver a elegir un color. El campo **Tamaño de letra del menú (px)** permite elegir un valor entero entre 10 y 48. Afecta únicamente los enlaces del menú y sus submenús, tanto en la vista previa como en el sitio público. Déjalo vacío para recuperar el tamaño predeterminado; no cambia el tamaño del nombre del hotel ni del contenido. Allí también se editan el logo, los enlaces, sus títulos y los textos del pie. La marca utiliza el nombre del sitio hotelero y, si no hay logo, sus iniciales. Cada sección que ofrece fondo permite configurarlo desde su editor; si no define un fondo, hereda el diseño del sitio.
 
 ### Ordenar los bloques
 
@@ -172,8 +185,7 @@ Antes de activar una página, comprueba:
 - Presentación desde un teléfono y un computador.
 
 Después de activarla, abre su dirección pública en una ventana privada o sin sesión.
-En la plantilla **Hotel**, la navegación incorpora las páginas hoteleras activas;
-la página de políticas tiene un enlace específico en el pie de página.
+En la plantilla **Hotel**, administra sus enlaces desde **Estructura → Navegación** y **Estructura → Pie de página**. Al crear, retirar o despublicar una página, revisa también esos enlaces. El seeder solo crea los enlaces iniciales si la navegación aún está vacía.
 
 Para retirar una página, cambia su estado a **Inactiva**. Su dirección dejará de
 mostrarla al visitante y responderá como página no encontrada.

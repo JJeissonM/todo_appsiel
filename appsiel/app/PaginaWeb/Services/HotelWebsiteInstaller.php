@@ -9,17 +9,28 @@ use App\PaginaWeb\HotelBookingSection;
 use App\web\Pagina;
 use App\web\Seccion;
 use App\web\Widget;
-use App\web\CustomHtml;
+use App\web\Aboutus;
+use App\web\Servicio;
+use App\web\Itemservicio;
+use App\web\Contactenos;
+use App\web\Preguntasfrecuentes;
+use App\web\Itempregunta;
+use App\web\Configuraciones;
+use App\web\Navegacion;
+use App\web\Menunavegacion;
+use App\web\Footer;
+use App\web\CategoriaFooter;
+use App\web\EnlaceFooter;
 use Illuminate\Support\Facades\DB;
 
 class HotelWebsiteInstaller
 {
-    public function install($empresaId, $reset = false)
+    public function install($empresaId, $reset = false, $upgradeCms = false)
     {
         $company = Empresa::findOrFail($empresaId);
         if (!HotelRoom::where('empresa_id', $company->id)->exists()) throw new \RuntimeException('La empresa no tiene habitaciones hoteleras.');
         app(CmsInstallationService::class)->install();
-        return DB::transaction(function () use ($company, $reset) {
+        return DB::transaction(function () use ($company, $reset, $upgradeCms) {
             if ($reset) $this->resetLocalContent();
             $site = HotelSite::where('empresa_id', $company->id)->first();
             if (!$site) $site = HotelSite::create(array(
@@ -28,67 +39,146 @@ class HotelWebsiteInstaller
                 'check_in_time' => '15:00', 'check_out_time' => '12:00', 'max_nights' => 30, 'is_active' => 1,
                 'terms' => 'La reserva se registra sin cobro en línea. La tarifa y las condiciones comerciales se coordinan directamente con el hotel antes de la llegada. Para modificar o cancelar, comunícate con recepción e indica tu referencia. Al llegar debes presentar el documento de identidad de los huéspedes. Autorizas al hotel a utilizar los datos suministrados para gestionar y atender esta reserva.',
             ));
-            foreach ($this->pages($company) as $slug => $definition) {
+            $definitions = $this->pages($company);
+            if ($upgradeCms && !$reset) $this->backupContent('before-cms-sections');
+            foreach ($definitions as $slug => $definition) {
                 $existingPage = Pagina::where('slug', $slug)->first();
                 if ($existingPage && $existingPage->template !== 'hotel') throw new \RuntimeException('La ruta ' . $slug . ' ya pertenece a otra página. Cambie esa ruta antes de instalar el sitio hotelero.');
-                if ($existingPage) continue; // No sobreescribir la edición del gestor.
-                $page = new Pagina(array('titulo' => $definition[0], 'descripcion' => $company->descripcion,
-                    'meta_description' => $definition[1], 'meta_keywords' => 'hotel, reservas, ' . $company->descripcion,
-                    'pagina_inicio' => $slug === 'sitio-inicio-hotel' ? 1 : 0, 'estado' => 'Activa', 'template' => 'hotel'));
-                $page->slug = $slug;
-                if ($page->pagina_inicio) Pagina::where('pagina_inicio', 1)->update(array('pagina_inicio' => 0));
-                $page->save();
-                if ($definition[2] === null) {
-                    $widget = $this->widget($page, 'hotel_booking');
-                    HotelBookingSection::create(array('widget_id' => $widget->id, 'site_id' => $site->id,
-                        'title' => 'Tu próxima estadía empieza aquí',
-                        'introduction' => 'Elige tus fechas, consulta habitaciones disponibles y reserva directamente. Sin pagos en línea.'));
+                if ($existingPage) {
+                    if (!$upgradeCms) continue;
+                    $oldWidgets = $existingPage->widgets()->whereIn('seccion_id', Seccion::where('codigo', 'html')->lists('id')->all())->get();
+                    if (!count($oldWidgets)) continue;
+                    // Una página que ya combina secciones es una composición del gestor.
+                    // La conversión automática solo reemplaza páginas enteramente HTML.
+                    $legacyCodes = Seccion::whereIn('codigo', array('html','navigation','footer'))->lists('id')->all();
+                    if ($existingPage->widgets()->whereNotIn('seccion_id', $legacyCodes)->exists()) continue;
+                    foreach ($oldWidgets as $oldWidget) app(WidgetService::class)->delete($oldWidget);
+                    $page = $existingPage;
                 } else {
-                    $widget = $this->widget($page, 'html');
-                    CustomHtml::create(array('widget_id' => $widget->id, 'contenido' => $definition[2], 'estilos' => '', 'scripts' => '', 'links' => '', 'parametros' => ''));
+                    $page = new Pagina(array('titulo' => $definition[0], 'descripcion' => $company->descripcion,
+                        'meta_description' => $definition[1], 'meta_keywords' => 'hotel, reservas, ' . $company->descripcion,
+                        'pagina_inicio' => $slug === 'sitio-inicio-hotel' ? 1 : 0, 'estado' => 'Activa', 'template' => 'hotel'));
+                    $page->slug = $slug;
+                    if ($page->pagina_inicio) Pagina::where('pagina_inicio', 1)->update(array('pagina_inicio' => 0));
+                    $page->save();
                 }
+                foreach ($definition[2] as $block) $this->createBlock($page, $block, $site);
             }
+            $this->installGlobals($company, $definitions);
             return $site;
         });
     }
 
-    private function widget($page, $code)
+    private function createBlock($page, array $block, $site)
     {
-        return Widget::create(array('pagina_id' => $page->id, 'seccion_id' => Seccion::where('codigo', $code)->value('id'), 'orden' => 1, 'estado' => 'ACTIVO'));
+        $section = Seccion::where('codigo', $block[0])->firstOrFail();
+        $widget = app(WidgetService::class)->add($page->id, $section);
+        $data = array_merge(array('widget_id'=>$widget->id), $block[1]);
+        switch ($block[0]) {
+            case 'about':
+                Aboutus::create(array_merge(array('imagen'=>'', 'disposicion'=>'DEFAULT', 'mostrar_leermas'=>'NO',
+                    'mision_icono'=>'', 'vision_icono'=>'', 'valor_icono'=>'', 'resenia_icono'=>'',
+                    'tipo_fondo'=>'COLOR', 'fondo'=>'', 'configuracionfuente_id'=>null), $data));
+                break;
+            case 'services':
+                $service = Servicio::create(array_merge(array('disposicion'=>'ICONO','tipo_fondo'=>'COLOR','fondo'=>'','configuracionfuente_id'=>null), $data));
+                foreach ($block[2] as $item) Itemservicio::create(array_merge(array('servicio_id'=>$service->id,'icono'=>'fa fa-check','url'=>''), $item));
+                break;
+            case 'contact': Contactenos::create($data); break;
+            case 'faq':
+                $faq = Preguntasfrecuentes::create(array_merge(array('imagen_fondo'=>'','color1'=>'#173c36','color2'=>'#a76b3f',
+                    'tipo_fondo'=>'COLOR','fondo'=>'','configuracionfuente_id'=>null), $data));
+                foreach ($block[2] as $item) Itempregunta::create(array_merge(array('pregunta_id'=>$faq->id), $item));
+                break;
+            case 'hotel_booking':
+                HotelBookingSection::create(array_merge($data, array('site_id'=>$site->id)));
+                break;
+        }
     }
 
     private function pages($company)
     {
-        $name = e($company->descripcion);
-        $booking = e(url('sitio-reservas'));
-        $roomsUrl = e(url('sitio-habitaciones'));
-        $contact = e(url('sitio-contacto'));
-        $roomGroups = HotelRoom::where('empresa_id', $company->id)->where('is_active', 1)
-            ->select('room_type','capacity', DB::raw('COUNT(*) AS total'))->groupBy('room_type','capacity')->orderBy('capacity')->get();
-        $cards = '';
-        foreach ($roomGroups as $index => $group) $cards .= '<article class="hotel-card"><span class="card-index">' . sprintf('%02d', $index + 1) . '</span><h3>Habitación ' . e(mb_strtolower($group->room_type)) . '</h3><p>Capacidad de hasta ' . (int)$group->capacity . ' huéspedes.</p><small>Consulta disponibilidad para tus fechas.</small></article>';
-        $cta = '<div class="hotel-banner"><h2>Haz espacio para tu próxima pausa.</h2><p>Consulta las fechas disponibles y reserva directamente con nosotros.</p><a class="hotel-button" href="' . $booking . '">Reservar mi estadía</a></div>';
-        $phone = preg_replace('/[^0-9+]/', '', $company->telefono1);
-        $email = filter_var($company->email, FILTER_VALIDATE_EMAIL) ? $company->email : '';
-        $contactHtml = '<address class="contact-list"><p><strong>Dirección</strong><br>' . e($company->direccion1) . '</p>';
-        if ($phone) $contactHtml .= '<p><strong>Teléfono</strong><br><a href="tel:' . e($phone) . '">' . e($company->telefono1) . '</a></p>';
-        if ($email) $contactHtml .= '<p><strong>Correo</strong><br><a href="mailto:' . e($email) . '">' . e($email) . '</a></p>';
-        $contactHtml .= '</address>';
+        $rooms = array();
+        $groups = HotelRoom::where('empresa_id', $company->id)->where('is_active', 1)
+            ->select('room_type','capacity')->groupBy('room_type','capacity')->orderBy('capacity')->get();
+        foreach ($groups as $group) $rooms[] = array('titulo'=>'Habitación ' . mb_strtolower($group->room_type),
+            'descripcion'=>'Capacidad de hasta ' . (int)$group->capacity . ' huéspedes. Consulta disponibilidad para tus fechas.', 'url'=>'/sitio-reservas');
+        $roomBlock = array('services', array('titulo'=>'Habitaciones para tu estadía', 'descripcion'=>'Elige según la cantidad de huéspedes.'), $rooms);
+        $services = array('services', array('titulo'=>'Tu visita, más sencilla', 'descripcion'=>'Organiza tu estadía directamente con el hotel.'), array(
+            array('titulo'=>'Alojamiento', 'descripcion'=>'Opciones de habitación para distintas cantidades de huéspedes.', 'url'=>'/sitio-habitaciones'),
+            array('titulo'=>'Reserva directa', 'descripcion'=>'Consulta fechas y registra tu reserva sin cobros en línea.', 'url'=>'/sitio-reservas'),
+            array('titulo'=>'Atención del hotel', 'descripcion'=>'Coordina tus necesidades y condiciones de alojamiento con recepción.', 'url'=>'/sitio-contacto'),
+        ));
+        $cta = array('services', array('titulo'=>'Planea tu próxima visita', 'descripcion'=>'Reserva directamente, sin pagos en línea.'), array(
+            array('titulo'=>'Consulta disponibilidad', 'descripcion'=>'Elige tus fechas y encuentra una habitación para tu viaje.', 'url'=>'/sitio-reservas'),
+        ));
         return array(
-            'sitio-inicio-hotel' => array('Inicio', 'Conoce ' . $company->descripcion . ' y reserva tu estadía directamente, sin pagos en línea.',
-                '<section class="hotel-section hotel-hero"><div class="hero-copy"><span class="eyebrow">BIENVENIDO A ' . $name . '</span><h1>Un lugar para<br>bajar el ritmo.</h1><p>Encuentra la habitación para tu próxima visita y organiza tu estadía directamente con nosotros.</p><div class="hero-actions"><a class="hotel-button" href="' . $booking . '">Reserva tu estadía ↗</a><a class="text-link" href="' . $roomsUrl . '">Explorar habitaciones</a></div></div><div class="hero-art" aria-hidden="true"><span>DESCANSA · CONECTA · DISFRUTA</span><strong>Siéntete<br>bienvenido.</strong></div></section><div class="hotel-strip"><span>Reserva directa</span><span>Opciones para tu estadía</span><span>Sin cobros en línea</span></div><section class="hotel-section"><div class="section-heading"><span class="eyebrow">TU ESPACIO</span><h2>Una habitación<br>para cada viaje.</h2><p>Conoce las opciones del hotel y elige según la cantidad de huéspedes.</p></div><div class="hotel-grid">' . $cards . '</div></section><section class="hotel-section">' . $cta . '</section>'),
-            'sitio-habitaciones' => array('Habitaciones', 'Explora los tipos de habitación y capacidades de ' . $company->descripcion . '.',
-                '<section class="hotel-section"><div class="section-heading"><span class="eyebrow">DESCANSA A TU RITMO</span><h1>Encuentra tu espacio.</h1><p>Estas son las opciones de alojamiento del hotel. La disponibilidad depende de tus fechas.</p></div><div class="hotel-grid">' . $cards . '</div></section><section class="hotel-section">' . $cta . '</section>'),
-            'sitio-servicios' => array('Servicios', 'Organiza tu alojamiento y comunícate directamente con ' . $company->descripcion . '.',
-                '<section class="hotel-section"><div class="section-heading"><span class="eyebrow">PLANEAMOS CONTIGO</span><h1>Tu visita, más sencilla.</h1></div><div class="hotel-grid"><article class="hotel-card"><span class="card-index">01</span><h3>Alojamiento</h3><p>Opciones de habitación para distintas cantidades de huéspedes.</p></article><article class="hotel-card"><span class="card-index">02</span><h3>Reserva directa</h3><p>Consulta fechas y registra tu reserva desde este sitio.</p></article><article class="hotel-card"><span class="card-index">03</span><h3>Contacto con el hotel</h3><p>Coordina con recepción tus necesidades y las condiciones de tu estadía.</p><a href="' . $contact . '">Comunícate con nosotros</a></article></div></section>'),
-            'sitio-nosotros' => array('Nosotros', 'Conoce ' . $company->descripcion . ' y planea tu próxima visita.',
-                '<section class="hotel-section policy"><span class="eyebrow">' . $name . '</span><h1>Bienvenido a tu próxima estadía.</h1><p>Nos alegra acompañarte en la preparación de tu visita. En este sitio puedes conocer nuestras opciones de alojamiento, consultar fechas y reservar directamente.</p><p>Para consultas especiales, nuestro equipo puede ayudarte a organizar los detalles.</p><a class="hotel-button" href="' . $contact . '">Hablemos de tu visita</a></section>'),
-            'sitio-contacto' => array('Contacto', 'Dirección y medios de contacto de ' . $company->descripcion . '.',
-                '<section class="hotel-section policy"><span class="eyebrow">HABLEMOS</span><h1>Estamos en contacto.</h1><p>Escríbenos para consultar tarifas, coordinar tu llegada o modificar una reserva.</p>' . $contactHtml . '<p>Si ya reservaste, ten a mano tu referencia.</p><a class="hotel-button" href="' . $booking . '">Consultar disponibilidad</a></section>'),
-            'sitio-reservas' => array('Reservas', 'Consulta disponibilidad y reserva directamente en ' . $company->descripcion . ' sin pagos en línea.', null),
-            'sitio-politicas-de-reserva' => array('Políticas de reserva', 'Condiciones para gestionar reservas en ' . $company->descripcion . '.',
-                '<section class="hotel-section policy"><span class="eyebrow">ANTES DE RESERVAR</span><h1>Políticas de reserva.</h1><h2>Reserva y tarifas</h2><p>Al enviar el formulario se registra una reserva de habitación. La página no realiza cobros. Coordina la tarifa y las condiciones comerciales directamente con el hotel antes de tu llegada.</p><h2>Cambios y cancelaciones</h2><p>Comunícate con recepción e indica tu referencia para solicitar cambios o cancelación.</p><h2>Datos de los huéspedes</h2><p>Los datos de contacto se utilizan para gestionar y atender la reserva. Al llegar, presenta tu documento de identidad para completar el registro de alojamiento. Para solicitar actualización de tus datos, utiliza los canales de contacto del hotel.</p><a href="' . $contact . '">Contactar al hotel</a></section>'),
+            'sitio-inicio-hotel'=>array('Inicio', 'Conoce ' . $company->descripcion . ' y reserva directamente.', array(
+                array('about', array('titulo'=>'Bienvenido a ' . $company->descripcion, 'descripcion'=>'Un lugar para descansar y disfrutar tu próxima estadía.',
+                    'resenia'=>'Conoce nuestras opciones de alojamiento y reserva directamente desde este sitio.')), $roomBlock, $services, $cta)),
+            'sitio-habitaciones'=>array('Habitaciones', 'Tipos de habitación y capacidades del hotel.', array($roomBlock, $cta)),
+            'sitio-servicios'=>array('Servicios', 'Organiza tu alojamiento con el hotel.', array($services, $cta)),
+            'sitio-nosotros'=>array('Nosotros', 'Conoce ' . $company->descripcion . '.', array(
+                array('about', array('titulo'=>$company->descripcion, 'descripcion'=>'Bienvenido a tu próxima estadía.',
+                    'resenia'=>'Nos alegra acompañarte en la preparación de tu visita. Consulta nuestras opciones de alojamiento y comunícate con recepción para organizar los detalles.')), $cta)),
+            'sitio-contacto'=>array('Contacto', 'Dirección y medios de contacto del hotel.', array(
+                array('contact', array('empresa'=>$company->descripcion, 'telefono'=>(string)$company->telefono1,
+                    'correo'=>(string)$company->email, 'direccion'=>(string)$company->direccion1, 'ciudad'=>'')), $cta)),
+            'sitio-reservas'=>array('Reservas', 'Consulta disponibilidad y reserva sin pagos en línea.', array(
+                array('hotel_booking', array('title'=>'Tu próxima estadía empieza aquí',
+                    'introduction'=>'Elige tus fechas, consulta habitaciones disponibles y reserva directamente. Sin pagos en línea.')))),
+            'sitio-politicas-de-reserva'=>array('Políticas de reserva', 'Condiciones para gestionar reservas en el hotel.', array(
+                array('faq', array('titulo'=>'Políticas de reserva', 'descripcion'=>'Información para planear tu estadía.'), array(
+                    array('pregunta'=>'¿Cómo se registra y paga la reserva?', 'respuesta'=>'El formulario registra una reserva sin cobros en línea. Coordina la tarifa y las condiciones comerciales directamente con el hotel antes de tu llegada.'),
+                    array('pregunta'=>'¿Cómo modificar o cancelar?', 'respuesta'=>'Comunícate con recepción e indica la referencia de tu reserva para solicitar cambios o cancelación.'),
+                    array('pregunta'=>'¿Qué documentos debo presentar?', 'respuesta'=>'Presenta el documento de identidad de los huéspedes al llegar para completar el registro de alojamiento.'),
+                    array('pregunta'=>'¿Cómo se usan mis datos?', 'respuesta'=>'El hotel utiliza los datos de contacto para gestionar la reserva. Para actualizarlos, comunícate con recepción.'),
+                )))),
         );
+    }
+
+    private function installGlobals($company, array $pages)
+    {
+        $configuration = Configuraciones::first();
+        if (!$configuration) $configuration = Configuraciones::create(array('color_primario'=>'#173c36','color_segundario'=>'#a76b3f','color_terciario'=>'#eee7d9'));
+        $navigation = Navegacion::first();
+        if (!$navigation) $navigation = Navegacion::create(array('widget_id'=>null, 'color'=>'#173c36', 'fixed'=>0, 'alpha'=>10,
+            'disposicion'=>'', 'configuracionfuente_id'=>null, 'background'=>json_encode(array('background_0'=>'#faf8f2','background_1'=>'#faf8f2')),
+            'logo'=>json_encode(array('imagen_logo'=>'','altura_logo'=>50,'anchura_logo'=>80))));
+        if (!$navigation->menus()->exists()) {
+            $order = 1;
+            foreach ($pages as $slug=>$definition) {
+                if ($slug === 'sitio-politicas-de-reserva') continue;
+                Menunavegacion::create(array('navegacion_id'=>$navigation->id, 'parent_id'=>0, 'titulo'=>$definition[0],
+                    'descripcion'=>$definition[1], 'orden'=>$order++, 'icono'=>'', 'estado'=>'ACTIVO', 'enlace'=>'/' . $slug));
+            }
+        }
+        if (!Footer::exists()) {
+            $footer = Footer::create(array('ubicacion'=>e($company->direccion1), 'copyright'=>'Gestionado con Appsiel',
+                'texto'=>$company->descripcion, 'background'=>$configuration->color_primario, 'background2'=>$configuration->color_primario,
+                'color'=>'#ffffff','ondas'=>'NO','animacion'=>'','configuracionfuente_id'=>null));
+            $category = CategoriaFooter::create(array('footer_id'=>$footer->id,'texto'=>'Información'));
+            foreach (array('sitio-contacto'=>'Contacto','sitio-politicas-de-reserva'=>'Políticas de reserva','sitio-reservas'=>'Reservar') as $slug=>$title) {
+                EnlaceFooter::create(array('categoria_id'=>$category->id,'texto'=>$title,'enlace'=>'/'.$slug,'icono'=>''));
+            }
+        }
+    }
+
+    private function backupContent($label)
+    {
+        $backup = array();
+        foreach (DB::select("SHOW TABLES LIKE 'pw_%'") as $row) {
+            $table = array_values((array)$row)[0];
+            if (strpos($table, 'pw_') === 0) $backup[$table] = DB::table($table)->get();
+        }
+        $directory = storage_path('app/cms-backups');
+        if (!is_dir($directory)) mkdir($directory, 0700, true);
+        if (file_put_contents($directory . '/.htaccess', "Require all denied\n") === false) throw new \RuntimeException('No fue posible proteger el respaldo.');
+        $path = $directory . '/' . $label . '-' . date('Ymd-His') . '-' . str_random(6) . '.json';
+        $json = json_encode(array('database'=>DB::connection()->getDatabaseName(),'tables'=>$backup), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        if ($json === false || file_put_contents($path, $json, LOCK_EX) === false) throw new \RuntimeException('No fue posible respaldar el contenido web.');
+        chmod($path, 0600);
+        if (app()->runningInConsole()) echo 'Respaldo CMS: ' . $path . PHP_EOL;
     }
 
     private function resetLocalContent()

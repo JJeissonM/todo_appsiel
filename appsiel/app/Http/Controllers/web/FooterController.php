@@ -58,6 +58,7 @@ class FooterController extends Controller
 
     public function store(Request $request)
     {
+        $this->prepareColors($request);
 
         $request->ubicacion =  str_replace('width="600"', 'width="300"', $request->ubicacion);
         $footer = new Footer($request->all());
@@ -76,6 +77,7 @@ class FooterController extends Controller
 
     public function update(Request $request, $id)
     {
+        $this->prepareColors($request);
 
         $footer = Footer::find($id);
 
@@ -97,6 +99,21 @@ class FooterController extends Controller
             return redirect()->back()
                 ->with('error_message', 'Error al guardar la configuración que intenta editar no se encuentra en nuestros registros, por favor verifique e intente nuevamente.');
         }
+    }
+
+    private function prepareColors(Request $request)
+    {
+        $rules = array();
+        $data = $request->all();
+        foreach (array('background', 'background2', 'color') as $field) {
+            if (!array_key_exists($field, $data)) continue;
+            if ($data[$field] === '' || $data[$field] === null) {
+                $request->merge(array($field=>null));
+            } else {
+                $rules[$field] = 'regex:/^#[a-fA-F0-9]{6}$/';
+            }
+        }
+        $this->validate($request, $rules);
     }
 
     public function footerstoreCategoria(Request $request)

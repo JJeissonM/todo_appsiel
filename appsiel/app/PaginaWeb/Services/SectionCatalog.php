@@ -55,6 +55,11 @@ class SectionCatalog
             return false;
         }
         $class = 'App\\Http\\Controllers\\web\\services\\' . $definitions[$section->codigo][1];
-        return new $class($widgetId);
+        $component = new $class($widgetId);
+        $widget = isset(HotelCmsComponent::models()[$section->codigo]) ? \App\web\Widget::with('pagina')->find($widgetId) : null;
+        if ($widget && $widget->pagina && $widget->pagina->template === 'hotel') {
+            return new HotelCmsComponent($component, $section->codigo, $widgetId);
+        }
+        return $component;
     }
 }

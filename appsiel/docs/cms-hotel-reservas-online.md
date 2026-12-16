@@ -56,11 +56,35 @@ El seeder selecciona la empresa con habitaciones de menor ID, o la indicada por
 Inicio, Habitaciones, Servicios, Nosotros, Contacto, Reservas y Políticas de reserva.
 La plantilla `hotel` usa CSS propio sin cambiar las plantillas de otras aplicaciones.
 La portada se instala como `/`; las páginas conservan sus slugs al editar su título.
-Los enlaces de navegación se obtienen de las páginas hoteleras activas.
+Los enlaces se instalan como registros de `pw_menunavegacion`; logo, colores y posición se administran en Navegación. El pie usa `pw_footer`, categorías y enlaces, sin textos ni marca fijos para una empresa.
 Los favicons se guardan en almacenamiento escribible y se sirven por la ruta
 `cms-media/{archivo}` con nombre generado y MIME explícito. El sitio
 instalado corresponde a un hotel por instancia del CMS. Los bloques y páginas
 existentes no se sobrescriben al repetir el seeder.
+
+### Secciones reutilizables y colores
+
+El instalador usa `about`, `services`, `contact`, `faq` y `hotel_booking`. Los contenidos se guardan en sus tablas existentes (`pw_aboutuses`, `pw_servicios`/`pw_itemservicios`, `pw_contactenos`, `pw_preguntas`/`pw_itempreguntas` y `pw_hotel_booking_sections`). No genera bloques de HTML personalizado ni guarda CSS en la base de datos. Las habitaciones se copian como ítems editables según los tipos y capacidades de la empresa seleccionada.
+
+`HotelCmsComponent` adapta la presentación de estos registros únicamente cuando la página tiene `template=hotel`; delega la edición a los componentes existentes. Las páginas legacy conservan sus renderizadores. El encabezado y el pie globales se presentan una sola vez aunque haya bloques históricos de navegación o pie en la página.
+
+`HotelThemeService` utiliza los tres colores de `pw_configuracion_general`: primario para texto/botones, secundario para acentos y terciario para superficies. Navegación y pie conservan sus colores específicos. Cambiar colores sin enviar fuentes conserva las asociaciones existentes. Los enlaces iniciales son relativos a la instancia, sin dominio ni puerto fijos. El CMS sigue administrando un sitio por instalación.
+
+### Convertir un sitio creado con la versión HTML
+
+Para una instalación hotelera previa, sin vaciar tablas ni recrear sus páginas:
+
+```sh
+HOTEL_WEBSITE_UPGRADE_CMS=true php artisan db:seed --class=HotelWebsiteSeeder --force
+```
+
+La conversión crea primero un respaldo privado de todas las tablas `pw_*` bajo `storage/app/cms-backups/before-cms-sections-*.json`. Reemplaza únicamente los bloques de las páginas hoteleras conocidas compuestas por HTML (se admiten bloques históricos de navegación/pie). Conserva IDs, slugs, metadatos, publicación, formulario y reservas. Una página que ya combina HTML con otras secciones se conserva para evitar duplicar o reemplazar una composición del gestor; su conversión debe hacerse manualmente usando el respaldo como referencia. Los cambios editoriales anteriores en HTML quedan en el respaldo para trasladarlos a los campos de las secciones.
+
+La ejecución normal, sin `HOTEL_WEBSITE_UPGRADE_CMS`, conserva el contenido existente. Repetir una conversión no duplica los bloques ya convertidos. Se conservan colores, navegación y pie existentes; los valores iniciales solo se crean cuando faltan.
+
+La migración `2026_12_16_000005_allow_null_footer_colors` permite valores nulos en `pw_footer.background`, `background2` y `color`. El editor comparte el control «Sin color» con Navegación. La vista previa tradicional usa fondos transparentes y texto heredado cuando esos colores son nulos; el sitio hotelero usa fondo sólido con un solo color y transparente sin ambos.
+
+Se requiere aplicar también `2026_12_16_000002_allow_global_website_navigation` para permitir una navegación global sin asociarla a un bloque. La migración `2026_12_16_000003_allow_null_navigation_text_color` permite guardar el color de texto nulo. Los fondos opcionales se almacenan como valores JSON nulos; el editor ofrece la opción «Sin color» para cada selector. La migración `2026_12_16_000004_add_navigation_menu_font_size` agrega `menu_font_size` opcional a la navegación: admite entre 10 y 48 píxeles y, al dejarlo nulo, conserva el tamaño original de cada plantilla.
 
 Para reemplazar contenido antiguo, **solo** en entorno `local` y BD `casaverona`:
 

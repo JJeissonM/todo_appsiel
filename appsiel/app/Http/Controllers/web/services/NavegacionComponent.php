@@ -20,6 +20,6 @@ class NavegacionComponent implements IDrawComponent
 
     function viewComponent()
     {
-        // TODO: Implement viewComponent() method.
+        return redirect('navegacion/create?id=' . (int)\Illuminate\Support\Facades\Input::get('id'));
     }
 }

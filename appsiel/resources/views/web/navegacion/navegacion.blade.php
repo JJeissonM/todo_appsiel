@@ -91,29 +91,15 @@ if (is_null($nav)) {
                             }
                             ?>
 
-                            <div class="form-group">
-                                <label for="">Color Fondo</label>
-                                <span data-toggle="tooltip" title="Establece en color de fondo de la navegacion."> <i
-                                        class="fa fa-question-circle"></i></span>
-                                <input type="color" id="background" onchange="selectColor(event)" class="form-control"
-                                    name="background[]" value="{{ $fondos['background_0'] }}" required>
-                            </div>
+                            @include('web.partials.color-field', ['colorId'=>'background', 'colorName'=>'background[0]', 'colorLabel'=>'Color Fondo', 'colorValue'=>$fondos['background_0']])
+                            @include('web.partials.color-field', ['colorId'=>'background2', 'colorName'=>'background[1]', 'colorLabel'=>'Color Fondo 2', 'colorValue'=>$fondos['background_1']])
+                            @include('web.partials.color-field', ['colorId'=>'color', 'colorName'=>'color', 'colorLabel'=>'Color texto', 'colorValue'=>$textcolor])
 
                             <div class="form-group">
-                                <label for="">Color Fondo 2</label>
-                                <span data-toggle="tooltip"
-                                    title="Establece el color que se muestra al pasar el mouse por los elementos de la navegación.">
-                                    <i class="fa fa-question-circle"></i></span>
-                                <input type="color" id="background2" onchange="selectColor(event)" class="form-control"
-                                    name="background[]" value="{{ $fondos['background_1'] }}" required>
-                            </div>
-
-                            <div class="form-group">
-                                <label for="">Color texto</label>
-                                <span data-toggle="tooltip" title="Establece el color del texto de la navegación."> <i
-                                        class="fa fa-question-circle"></i></span>
-                                <input type="color" id="color" onchange="selectColor(event)" class="form-control"
-                                    name="color" value="{{ $textcolor }}" required>
+                                <label for="menu_font_size">Tamaño de letra del menú (px)</label>
+                                <input type="number" id="menu_font_size" name="menu_font_size" min="10" max="48" step="1"
+                                    class="form-control" placeholder="Predeterminado" value="{{ old('menu_font_size', $nav ? $nav->menu_font_size : '') }}">
+                                <small>Entre 10 y 48 píxeles. Déjalo vacío para usar el tamaño predeterminado. Solo afecta las opciones del menú.</small>
                             </div>
 
                             <div class="form-group">
@@ -398,6 +384,12 @@ if (is_null($nav)) {
         $('#parent').val(0);
         $('#exampleModalCenter').modal('show');
     }
+
+    document.querySelectorAll('.cms-no-color').forEach(function (checkbox) {
+        checkbox.addEventListener('change', function () {
+            document.getElementById(this.getAttribute('data-color-input')).disabled = this.checked;
+        });
+    });
 
     function selectColor(event) {
         event.target.style.backgroundColor = event.target.value;

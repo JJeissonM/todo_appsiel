@@ -182,7 +182,7 @@
                                         <div class="form-group">
                                             <label for="">Fuentes que Usará su Sitio Web</label>
                                             <span data-toggle="tooltip" title="Establece las fuentes que puede usar tu sitio web."> <i class="fa fa-question-circle"></i></span>
-                                            <select name="fuentes[]" class="form-control select2" style="width: 100%;" multiple required>
+                                            <select name="fuentes[]" class="form-control select2" style="width: 100%;" multiple>
                                                 <option value="">-- Seleccione opción --</option>
                                                 @if($fonts!=null)
                                                 @foreach($fonts as $key=>$value)
@@ -223,7 +223,7 @@
                                             <label for="">Fuentes que Usará su Sitio Web</label>
                                             <span data-toggle="tooltip" title="Establece las fuentes que puede usar tu sitio web."> <i class="fa fa-question-circle"></i></span>
                                             @if($fonts!=null)
-                                            {!! Form::select('fuentes[]',$fonts,$fontsconfig,['class'=>'form-control select2','placeholder'=>'-- Seleccione una opción --','required','multiple','style'=>'width: 100%;']) !!}
+                                            {!! Form::select('fuentes[]',$fonts,$fontsconfig,['class'=>'form-control select2','placeholder'=>'-- Seleccione una opción --','multiple','style'=>'width: 100%;']) !!}
                                             @endif
                                         </div>
 

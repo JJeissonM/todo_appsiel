@@ -8,7 +8,7 @@ class Navegacion extends Model
 {
 
     protected  $table = 'pw_navegacion';
-    protected  $fillable = ['id', 'logo', 'color', 'fixed', 'alpha', 'disposicion', 'background', 'configuracionfuente_id', 'widget_id', 'created_at', 'updated_at'];
+    protected  $fillable = ['id', 'logo', 'color', 'fixed', 'alpha', 'disposicion', 'background', 'configuracionfuente_id', 'widget_id', 'menu_font_size', 'created_at', 'updated_at'];
 
     public function menus()
     {

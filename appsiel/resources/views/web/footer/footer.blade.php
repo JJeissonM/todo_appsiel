@@ -139,21 +139,9 @@
                                     <!-- EDITAR -->
                                     {!! Form::model($footer,['route'=>['footer.update',$footer],'method'=>'PUT','class'=>'form-horizontal','files'=>'true'])!!}
                                     <input type="hidden" name="variables_url" value="{{$variables_url}}">
-                                    <div class="form-group">
-                                        <label>Color de Fondo</label>
-                                        <span data-toggle="tooltip" title="Establece el color de fondo de la sección."> <i class="fa fa-question-circle"></i></span>
-                                        <input type="color" class="form-control" required name="background" style="background-color: #000;" value="{{$footer->background}}" onchange="selectColor(event)">
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Color de Fondo Copyright</label>
-                                        <span data-toggle="tooltip" title="Establece el color de fondo del area de Copyright."> <i class="fa fa-question-circle"></i></span>
-                                        <input type="color" class="form-control" required name="background2" style="background-color: #000;" value="{{$footer->background2}}" onchange="selectColor(event)">
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Color del Texto</label>
-                                        <span data-toggle="tooltip" title="Establece el color del texto del area de Copyright."> <i class="fa fa-question-circle"></i></span>
-                                        <input type="color" class="form-control" required name="color" style="background-color: white;" value="{{$footer->color}}" onchange="selectColor(event)">
-                                    </div>
+                                    @include('web.partials.color-field', ['colorId'=>'footer_background', 'colorName'=>'background', 'colorLabel'=>'Color de Fondo', 'colorValue'=>$footer->background])
+                                    @include('web.partials.color-field', ['colorId'=>'footer_background2', 'colorName'=>'background2', 'colorLabel'=>'Color de Fondo Copyright', 'colorValue'=>$footer->background2])
+                                    @include('web.partials.color-field', ['colorId'=>'footer_color', 'colorName'=>'color', 'colorLabel'=>'Color del Texto', 'colorValue'=>$footer->color])
                                     <div class="form-group">
                                         <label>Dibujar Borde Ondulado</label>
                                         <span data-toggle="tooltip" title="Establece un diseño ondulado en la parte superior del Pie de pagina."> <i class="fa fa-question-circle"></i></span>
@@ -209,21 +197,9 @@
                                     <!-- CREAR -->
                                     {!! Form::open(['route'=>'footer.store','method'=>'POST','class'=>'form-horizontal'])!!}
                                     <input type="hidden" name="variables_url" value="{{$variables_url}}">
-                                    <div class="form-group">
-                                        <label>Color de Fondo</label>
-                                        <span data-toggle="tooltip" title="Establece el color de fondo de la sección."> <i class="fa fa-question-circle"></i></span>
-                                        <input type="color" class="form-control" required name="background" style="background-color: #000;" onchange="selectColor(event)">
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Color de Fondo Copyright</label>
-                                        <span data-toggle="tooltip" title="Establece el color de fondo del area de Copyright."> <i class="fa fa-question-circle"></i></span>
-                                        <input type="color" class="form-control" required name="background2" style="background-color: #000;" onchange="selectColor(event)">
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Color del Texto</label>
-                                        <span data-toggle="tooltip" title="Establece el color del texto del area de Copyright."> <i class="fa fa-question-circle"></i></span>
-                                        <input type="color" class="form-control" required name="color" style="background-color: white;" value="#fff" onchange="selectColor(event)">
-                                    </div>
+                                    @include('web.partials.color-field', ['colorId'=>'footer_background', 'colorName'=>'background', 'colorLabel'=>'Color de Fondo', 'colorValue'=>'#000000'])
+                                    @include('web.partials.color-field', ['colorId'=>'footer_background2', 'colorName'=>'background2', 'colorLabel'=>'Color de Fondo Copyright', 'colorValue'=>'#000000'])
+                                    @include('web.partials.color-field', ['colorId'=>'footer_color', 'colorName'=>'color', 'colorLabel'=>'Color del Texto', 'colorValue'=>'#ffffff'])
                                     <div class="form-group">
                                         <label>Dibujar Borde Ondulado</label>
                                         <span data-toggle="tooltip" title="Establece un diseño ondulado en la parte superior del Pie de pagina."> <i class="fa fa-question-circle"></i></span>
@@ -530,6 +506,12 @@
 
 
 <script>
+    document.querySelectorAll('.cms-no-color').forEach(function (checkbox) {
+        checkbox.addEventListener('change', function () {
+            document.getElementById(this.getAttribute('data-color-input')).disabled = this.checked;
+        });
+    });
+
     function selectColor(event) {
         event.target.style.backgroundColor = event.target.value;
     }
@@ -552,25 +534,25 @@
     function editar(id) {
 
         const url = "{{url('')}}/" + "footer/" + id + "/categorias";
-        document.getElementById('widgets').style.display = 'none';
-        document.getElementById('form-edit').style.display = 'block';
-
         axios.get(url)
             .then(function(response) {
                 const data = response.data;
-                llenarTabla(data.enlaces);
-                if (data.status == 'ok') {
+                if (data.status == 'ok' && Array.isArray(data.enlaces)) {
+                    llenarTabla(data.enlaces);
+                    document.getElementById('widgets').style.display = 'none';
+                    document.getElementById('form-edit').style.display = 'block';
                     $("#tituloe").val(data.categoria.texto);
                     $('#categoria').val(data.categoria.id);
-                    $("#form-article-edit").remove('action');
                     $("#form-article-edit").attr('action', "{{url('footer/edit/categoria/')}}" + "/" + data.categoria.id);
                 } else {
                     Swal.fire(
                         'Error!',
-                        data.message,
+                        data.message || 'No fue posible cargar los enlaces de la categoría.',
                         'error'
                     )
                 }
+            }).catch(function () {
+                Swal.fire('Error', 'No fue posible cargar los enlaces de la categoría. Intenta nuevamente.', 'error');
             });
 
     }

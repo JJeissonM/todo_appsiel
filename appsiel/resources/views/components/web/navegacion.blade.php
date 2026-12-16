@@ -51,9 +51,19 @@ if (is_null($nav)) {
 
 
 
+$fondos['background_0'] = $fondos['background_0'] ?: 'transparent';
+$fondos['background_1'] = $fondos['background_1'] ?: 'transparent';
+$textcolor = $textcolor ?: 'inherit';
+
 ?>
 
 <style>
+
+    @if($nav && $nav->menu_font_size !== null)
+    #myHeader .navbar-nav > li > a, #myHeader .dropdown-menu a {
+        font-size: {{ min(48, max(10, (int)$nav->menu_font_size)) }}px !important;
+    }
+    @endif
 
 
 

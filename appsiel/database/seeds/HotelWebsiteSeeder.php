@@ -13,7 +13,8 @@ class HotelWebsiteSeeder extends Seeder
         }
         $empresaId = (int)env('HOTEL_WEBSITE_EMPRESA_ID', HotelRoom::orderBy('empresa_id')->value('empresa_id'));
         $reset = filter_var(env('HOTEL_WEBSITE_RESET', false), FILTER_VALIDATE_BOOLEAN);
-        $site = app(HotelWebsiteInstaller::class)->install($empresaId, $reset);
+        $upgrade = filter_var(env('HOTEL_WEBSITE_UPGRADE_CMS', false), FILTER_VALIDATE_BOOLEAN);
+        $site = app(HotelWebsiteInstaller::class)->install($empresaId, $reset, $upgrade);
         if ($this->command) $this->command->info('Sitio hotelero instalado: ' . $site->name . '. Página de reservas: /sitio-reservas');
     }
 }

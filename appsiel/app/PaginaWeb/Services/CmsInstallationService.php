@@ -28,7 +28,7 @@ class CmsInstallationService
                 $this->field('Nombre de sección CMS','nombre','bsText'),
                 $this->field('Descripción de sección CMS','descripcion','bsText'),
                 $this->field('Componente de sección CMS','codigo','select',json_encode($codes)),
-                $this->field('Vista previa de sección CMS','preview','bsText','',false),
+                $this->field('Vista previa de sección CMS','preview','imagen','',false),
                 $this->field('Tipo de sección CMS','tipo','select','{"GENERICO":"GENERICO","ESTANDAR":"ESTANDAR"}',true,'GENERICO'),
                 $this->field('Sección CMS activa','is_active','select','{"1":"Sí","0":"No"}',true,'1'),
                 $this->field('Orden de sección CMS','orden','bsText','',true,'10'),
@@ -91,15 +91,19 @@ class CmsInstallationService
             $modelId = DB::table('sys_modelos')->insertGetId($data);
         }
         // Los campos CMS son exclusivos; no altera definiciones de otras aplicaciones.
-        DB::table('sys_modelo_tiene_campos')->where('core_modelo_id', $modelId)->delete();
         foreach ($fields as $order => $field) {
             if (!$editable) $field['editable'] = 0;
             $existing = DB::table('sys_campos')->where('descripcion', $field['descripcion'])->where('name', $field['name'])->first();
             if ($existing) {
                 $fieldId = $existing->id;
-                DB::table('sys_campos')->where('id', $fieldId)->update($field);
+                // Conserva tipo, atributos, requisitos y valores configurados en la instalación.
+                if ($namespace === 'App\\web\\Seccion' && $field['name'] === 'codigo' && $existing->tipo === 'select') {
+                    DB::table('sys_campos')->where('id', $fieldId)->update(array('opciones'=>$field['opciones']));
+                }
             } else $fieldId = DB::table('sys_campos')->insertGetId($field);
-            DB::table('sys_modelo_tiene_campos')->insert(array('core_modelo_id' => $modelId, 'core_campo_id' => $fieldId, 'orden' => $order + 1));
+            if (!DB::table('sys_modelo_tiene_campos')->where('core_modelo_id', $modelId)->where('core_campo_id', $fieldId)->exists()) {
+                DB::table('sys_modelo_tiene_campos')->insert(array('core_modelo_id' => $modelId, 'core_campo_id' => $fieldId, 'orden' => $order + 1));
+            }
         }
         $this->permission($appId, $modelId, $permissionName, $label, 'web');
     }

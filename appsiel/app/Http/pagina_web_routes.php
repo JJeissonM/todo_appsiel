@@ -53,11 +53,11 @@ Route::get('galeria_ver_album_carousel/{album_id}', 'web\GaleriaController@ver_a
 Route::resource('sociales', 'web\RedesSocialesController');
 Route::resource('footer', 'web\FooterController');
 Route::post('footerstoreCategoria', 'web\FooterController@footerstoreCategoria')->name('footerstoreCategoria');
-Route::get('footer/{id}/categorias', 'web\FooterController@categorias');
-Route::put('footer/edit/categoria/{id}', 'web\FooterController@updateCategoria')->name('updateCategoria');
+Route::get('footer/{category_id}/categorias', 'web\FooterController@categorias');
+Route::put('footer/edit/categoria/{category_id}', 'web\FooterController@updateCategoria')->name('updateCategoria');
 Route::post('footer/categoria/enlace', 'web\FooterController@newEnlace')->name('newEnlace');
-Route::get('footer/categoria/eliminar/enlace/{id}', 'web\FooterController@eliminarEnlace');
-Route::get('footer/eliminar/seccion/{id}', 'web\FooterController@eliminarSeccion');
+Route::get('footer/categoria/eliminar/enlace/{link_id}', 'web\FooterController@eliminarEnlace');
+Route::get('footer/eliminar/seccion/{category_id}', 'web\FooterController@eliminarSeccion');
 
 //SERVICIOS
 Route::get('servicios/create/{widget}', 'web\ServicioController@create');
