@@ -141,6 +141,7 @@ class Vacaciones implements Estrategia
         );
 
         $this->set_periodo_causacion_vacaciones( $liquidacion['empleado'], $liquidacion['documento_nomina'] );
+        $this->aplicar_periodo_causado_previsto($libro_vacaciones);
         $this->actualizar_causacion_segun_programacion( $libro_vacaciones, $parametros_prestacion );
 
         $cantidad_dias_amortizar = $this->get_cantidad_dias_amortizar( $programacion_vacaciones, $liquidacion['documento_nomina'] );
@@ -439,6 +440,24 @@ class Vacaciones implements Estrategia
         $this->tabla_resumen['dias_no_habiles'] = 0;
 
         return $dias_pendientes;
+    }
+
+    protected function aplicar_periodo_causado_previsto($libro)
+    {
+        $desde = $libro->periodo_causado_previsto_desde;
+        $hasta = $libro->periodo_causado_previsto_hasta;
+        if (empty($desde) && empty($hasta)) { return; }
+        foreach ([$desde, $hasta] as $fecha) {
+            $valor = \DateTime::createFromFormat('!Y-m-d', (string)$fecha);
+            if (!$valor || $valor->format('Y-m-d') !== $fecha) {
+                throw new \InvalidArgumentException('El período causado previsto de vacaciones requiere dos fechas válidas.');
+            }
+        }
+        if ($desde > $hasta) {
+            throw new \InvalidArgumentException('El período causado previsto de vacaciones está invertido.');
+        }
+        $this->tabla_resumen['periodo_pagado_desde'] = $desde;
+        $this->tabla_resumen['periodo_pagado_hasta'] = $hasta;
     }
 
     protected function actualizar_causacion_segun_programacion( $libro_vacaciones, $parametros_prestacion )

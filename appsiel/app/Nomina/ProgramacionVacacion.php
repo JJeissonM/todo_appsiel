@@ -214,16 +214,19 @@ class ProgramacionVacacion extends Model
     public function store_adicional($datos, $registro)
     {
         $datos = array_merge($datos, $this->calcularDatosProgramacion($datos, $registro->nom_contrato_id));
-        LibroVacacion::create(
-                                ['nom_contrato_id' => $registro->nom_contrato_id] +
-                                    ['novedad_tnl_id' => $registro->id] +
-                                    ['periodo_disfrute_vacacion_desde' => $datos['fecha_inicial_tnl']] +
-                                    ['periodo_disfrute_vacacion_hasta' => $datos['fecha_final_tnl']] +
-                                    ['dias_pagados' => $datos['cantidad_dias_tomados']] +
-                                    ['dias_compensados' => $datos['dias_compensados']] +
-                                    ['dias_no_habiles' => $datos['dias_no_habiles']] +
-                                    ['dias_disfrutados' => $datos['dias_disfrutados']]
-                            );
+        $libro = LibroVacacion::reserva_para_programacion($registro->nom_contrato_id, $datos['fecha_inicial_tnl']);
+        if (is_null($libro)) { $libro = new LibroVacacion; }
+        $libro->fill([
+            'nom_contrato_id' => $registro->nom_contrato_id,
+            'novedad_tnl_id' => $registro->id,
+            'periodo_disfrute_vacacion_desde' => $datos['fecha_inicial_tnl'],
+            'periodo_disfrute_vacacion_hasta' => $datos['fecha_final_tnl'],
+            'dias_pagados' => $datos['cantidad_dias_tomados'],
+            'dias_compensados' => $datos['dias_compensados'],
+            'dias_no_habiles' => $datos['dias_no_habiles'],
+            'dias_disfrutados' => $datos['dias_disfrutados']
+        ]);
+        $libro->save();
 
         $empleado = NomContrato::find($registro->nom_contrato_id);
 

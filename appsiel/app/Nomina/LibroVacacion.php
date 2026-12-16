@@ -11,11 +11,28 @@ class LibroVacacion extends Model
 	protected $table = 'nom_libro_vacaciones';
 
 	// novedad_tnl_id se llena desde Programación de vacaciones
-	protected $fillable = ['nom_contrato_id', 'nom_doc_encabezado_id', 'novedad_tnl_id', 'periodo_pagado_desde', 'periodo_pagado_hasta', 'periodo_disfrute_vacacion_desde', 'periodo_disfrute_vacacion_hasta', 'dias_pagados', 'dias_compensados', 'dias_disfrutados', 'dias_no_habiles', 'valor_vacaciones'];
+	protected $fillable = ['nom_contrato_id', 'nom_doc_encabezado_id', 'novedad_tnl_id', 'periodo_pagado_desde', 'periodo_pagado_hasta', 'periodo_disfrute_vacacion_desde', 'periodo_disfrute_vacacion_hasta', 'dias_pagados', 'dias_compensados', 'dias_disfrutados', 'dias_no_habiles', 'valor_vacaciones', 'periodo_causado_previsto_desde', 'periodo_causado_previsto_hasta'];
 
 	public $encabezado_tabla = ['<i style="font-size: 20px;" class="fa fa-check-square-o"></i>', 'Empleado', 'Doc. Nómina', 'Pagada desde', 'Pagada hasta', 'Disfrutada desde', 'Disfrutada hasta', 'd. pagados', 'd. compensados', 'd. disfrutados', 'd. No háb.', 'Valor'];
 
 	public $urls_acciones = '{"create":"web/create","edit":"web/id_fila/edit","show":"web/id_fila"}';
+
+    public static function reserva_para_programacion($contratoId, $fechaInicio)
+    {
+        // Las referencias no son pagos históricos. Reutilizarlas al programar
+        // evita duplicar el libro y conserva el período indicado por el usuario.
+        $reservas = static::where('nom_contrato_id', $contratoId)
+            ->where('nom_doc_encabezado_id', 0)
+            ->where('periodo_disfrute_vacacion_desde', $fechaInicio)
+            ->where(function ($query) { $query->whereNull('novedad_tnl_id')->orWhere('novedad_tnl_id', 0); })
+            ->get()->filter(function ($fila) {
+                return !empty($fila->periodo_causado_previsto_desde) || !empty($fila->periodo_causado_previsto_hasta);
+            });
+        if ($reservas->count() > 1) {
+            throw new \RuntimeException('Hay varias referencias de período causado para esta programación de vacaciones.');
+        }
+        return $reservas->first();
+    }
 
 	public static function consultar_registros($nro_registros, $search)
 	{
