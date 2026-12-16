@@ -181,6 +181,25 @@ class FacturaPos extends Model
 
     public function enlace_show_documento()
     {
+        if ((int)$this->core_tipo_transaccion_id === 52) {
+            // El ID del documento POS no es el ID de la factura electrónica.
+            $invoice = \App\Ventas\VtasDocEncabezado::where('core_empresa_id', $this->core_empresa_id)
+                ->where('core_tipo_transaccion_id', 52)
+                ->where('ventas_doc_relacionado_id', $this->id)
+                ->orderBy('id', 'DESC')->first();
+            if (is_null($invoice)) {
+                $invoice = \App\Ventas\VtasDocEncabezado::where('core_empresa_id', $this->core_empresa_id)
+                    ->where('core_tipo_transaccion_id', 52)
+                    ->where('core_tipo_doc_app_id', $this->core_tipo_doc_app_id)
+                    ->where('consecutivo', $this->consecutivo)
+                    ->orderBy('id', 'DESC')->first();
+            }
+            if (is_null($invoice)) {
+                return e($this->get_label_documento()) . ' (factura electrónica no disponible)';
+            }
+            return '<a href="' . e(url('fe_factura/' . $invoice->id . '?id=21&id_modelo=244&id_transaccion=52'))
+                . '" target="_blank">' . e($this->get_label_documento()) . '</a>';
+        }
         switch ( $this->core_tipo_transaccion_id )
         {
             case '23':

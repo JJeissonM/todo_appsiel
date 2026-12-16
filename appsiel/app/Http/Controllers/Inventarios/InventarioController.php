@@ -737,9 +737,7 @@ class InventarioController extends TransaccionController
             ->get()
             ->first();
         if (!is_null($reg_factura_venta)) {
-            $fatura_venta = FacturaPos::get_registro_impresion($reg_factura_venta->id);
-            $enlace2 = '<br/>
-                    <b>Factura POS: </b> <a href="' . url('pos_factura/' . $fatura_venta->id . '?id=20&id_modelo=230&id_transaccion=' . $reg_factura_venta->core_tipo_transaccion_id) . '" target="_blank">' . $fatura_venta->documento_transaccion_prefijo_consecutivo . '</a>';
+            $enlace2 = '<br/><b>Factura POS: </b>' . $reg_factura_venta->enlace_show_documento();
 
             $ensambles_relacionados = $reg_factura_venta->enlaces_ensambles_relacionados();
             if ($ensambles_relacionados != '') {
@@ -750,8 +748,7 @@ class InventarioController extends TransaccionController
         if ($doc_encabezado->core_tipo_transaccion_id == (int)config('inventarios.core_tipo_transaccion_id', 4) && (int)$doc_encabezado->vtas_doc_encabezado_origen_id > 0) {
             $factura_pos = FacturaPos::find((int)$doc_encabezado->vtas_doc_encabezado_origen_id);
             if (!is_null($factura_pos)) {
-                $enlace4 = '<br/>
-                    <b>Factura POS origen: </b> <a href="' . url('pos_factura/' . $factura_pos->id . '?id=20&id_modelo=230&id_transaccion=' . $factura_pos->core_tipo_transaccion_id) . '" target="_blank">' . $factura_pos->get_label_documento() . '</a>';
+                $enlace4 = '<br/><b>Factura POS origen: </b>' . $factura_pos->enlace_show_documento();
             }
         }
 
