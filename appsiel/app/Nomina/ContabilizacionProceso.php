@@ -35,14 +35,16 @@ class ContabilizacionProceso extends Model
                 ->on('documento.core_tipo_doc_app_id', '=', 'nom_contabilizaciones_procesos.core_tipo_doc_app_id')
                 ->on('documento.consecutivo', '=', 'nom_contabilizaciones_procesos.consecutivo');
         })->where('nom_contabilizaciones_procesos.core_empresa_id', Auth::user()->empresa_id)
-            ->where('nom_contabilizaciones_procesos.proceso_contabilizado', $proceso)
+            ->whereIn('nom_contabilizaciones_procesos.proceso_contabilizado', $proceso === 'provision_prestaciones_sociales'
+                ? [$proceso, \App\Nomina\Services\ContabilizacionComplementoProvision::PROCESO] : [$proceso])
             ->where('nom_contabilizaciones_procesos.estado', 'Activo')->where('documento.estado', 'Activo')
             ->select('nom_contabilizaciones_procesos.*')->with('tipo_documento_app')
             ->orderBy('nom_contabilizaciones_procesos.fecha', 'DESC')->get();
         $opciones = ['' => 'Seleccione el documento contabilizado'];
         foreach ($registros as $registro) {
             $prefijo = $registro->tipo_documento_app ? $registro->tipo_documento_app->prefijo : '';
-            $opciones[$registro->id] = $prefijo . ' ' . $registro->consecutivo . ' — ' . $registro->fecha;
+            $opciones[$registro->id] = $prefijo . ' ' . $registro->consecutivo . ' — ' . $registro->fecha
+                . ($registro->proceso_contabilizado === \App\Nomina\Services\ContabilizacionComplementoProvision::PROCESO ? ' — Complemento' : '');
         }
         return $opciones;
     }

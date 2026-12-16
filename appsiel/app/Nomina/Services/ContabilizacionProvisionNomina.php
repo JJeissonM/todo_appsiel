@@ -40,8 +40,7 @@ class ContabilizacionProvisionNomina
 	public function set_movimiento_contabilizar()
 	{
 
-		$registros_consolidados = $this->consolidados_del_mes($this->fecha_final_promedios)
-            ->where('estado', 'Activo')->with('contrato.tercero')->get();
+		$registros_consolidados = $this->registros_para_contabilizar();
 
 		$this->valor_debito_total = 0;
 		$this->valor_credito_total = 0;
@@ -78,7 +77,7 @@ class ContabilizacionProvisionNomina
 			// REG. DEBITO
 			$valor_debito = abs(round($linea_registro->valor_consolidado_mes, 0));
             $reversion = (float)$linea_registro->valor_consolidado_mes < 0;
-            if ($reversion && !CierreSemestralPrima::es_reversion_valida($linea_registro)) {
+            if ($reversion && !$this->permite_reversion($linea_registro)) {
                 throw new \RuntimeException('La provisión mensual del consolidado #' . $linea_registro->id . ' es negativa.');
             }
             if ($valor_debito == 0) { continue; }
@@ -226,6 +225,35 @@ class ContabilizacionProvisionNomina
 	}
 
 
+    protected function registros_para_contabilizar()
+    {
+        return $this->consolidados_del_mes($this->fecha_final_promedios)->where('estado', 'Activo')->with('contrato.tercero')->get();
+    }
+
+    protected function permite_reversion($fila)
+    {
+        return CierreSemestralPrima::es_reversion_valida($fila);
+    }
+
+    protected function filas_originales($fecha)
+    {
+        $filas = $this->consolidados_del_mes($fecha)->get();
+        if (!\Illuminate\Support\Facades\Schema::hasTable('nom_provisiones_complementos')) { return $filas; }
+        $ajustes = \App\Nomina\ComplementoProvision::where('core_empresa_id', PeriodoPrestaciones::empresa())
+            ->whereBetween('fecha_fin_mes', PeriodoPrestaciones::limites($fecha))->where('estado', 'Contabilizado')->orderBy('id')->get();
+        $vistos = [];
+        foreach ($ajustes as $ajuste) {
+            if (isset($vistos[$ajuste->nom_contrato_id])) { continue; }
+            $vistos[$ajuste->nom_contrato_id] = true;
+            $filas = $filas->filter(function ($fila) use ($ajuste) { return (int)$fila->nom_contrato_id !== (int)$ajuste->nom_contrato_id; });
+            foreach (json_decode($ajuste->datos_anteriores, true) as $anterior) {
+                // Una fila Activa aún no formaba parte del comprobante original.
+                if ($anterior['estado'] === 'Contabilizado') { $filas->push(new ConsolidadoPrestacionesSociales($anterior)); }
+            }
+        }
+        return $filas;
+    }
+
     protected function consolidados_del_mes($fecha)
     {
         return ConsolidadoPrestacionesSociales::whereBetween('fecha_fin_mes', PeriodoPrestaciones::limites($fecha))
@@ -319,7 +347,7 @@ class ContabilizacionProvisionNomina
         $mes_sin_causacion = false;
         if ((float)$header->valor_total === 0.0 && !(clone $movimientos)->exists()
             && $header->documento_soporte === 'PROV-NOM-SISTEMA-' . substr($header->fecha, 0, 7)) {
-            $filas = $this->consolidados_del_mes($header->fecha)->get();
+            $filas = $this->filas_originales($header->fecha);
             $mes_sin_causacion = $filas->count() > 0;
             foreach ($filas as $fila) {
                 if ((float)$fila->valor_consolidado_mes !== 0.0 || $fila->estado !== 'Contabilizado') {
@@ -352,6 +380,11 @@ class ContabilizacionProvisionNomina
     public function contabilizar()
     {
         return PeriodoPrestaciones::ejecutar(function () {
+            if (\Illuminate\Support\Facades\Schema::hasTable('nom_provisiones_complementos')
+                && \App\Nomina\ComplementoProvision::where('core_empresa_id', PeriodoPrestaciones::empresa())
+                    ->where('estado', 'Pendiente')->where('fecha_fin_mes', '<=', $this->fecha_final_promedios)->exists()) {
+                throw new \RuntimeException('Hay complementos pendientes. Use la contabilización por empleados para completarlos primero.');
+            }
             $existente = $this->get_estado($this->fecha_final_promedios);
             if ($existente) {
                 $header = $this->get_document_header($existente->core_tipo_transaccion_id,
@@ -385,6 +418,11 @@ class ContabilizacionProvisionNomina
         }
     }
 
+    protected function nombre_proceso()
+    {
+        return 'provision_prestaciones_sociales';
+    }
+
     protected function crear_encabezado_documento_contable($consecutivo)
     {
         $this->exigir_transaccion();
@@ -405,7 +443,7 @@ class ContabilizacionProvisionNomina
             'codigo_referencia_tercero' => '', 'valor_total' => $this->valor_debito_total,
             'estado' => 'Activo', 'creado_por' => Auth::user()->email, 'modificado_por' => ''
         ];
-        ContabilizacionProceso::create($datos + ['proceso_contabilizado' => 'provision_prestaciones_sociales']);
+        ContabilizacionProceso::create($datos + ['proceso_contabilizado' => $this->nombre_proceso()]);
         return ContabDocEncabezado::create($datos);
     }
 
@@ -477,6 +515,12 @@ class ContabilizacionProvisionNomina
     {
         PeriodoPrestaciones::cierre($fecha);
         return PeriodoPrestaciones::ejecutar(function () use ($fecha, $procesoId) {
+            if (\Illuminate\Support\Facades\Schema::hasTable('nom_provisiones_complementos')
+                && \App\Nomina\ComplementoProvision::where('core_empresa_id', PeriodoPrestaciones::empresa())
+                    ->where('fecha_fin_mes', '>=', PeriodoPrestaciones::limites($fecha)[0])
+                    ->whereIn('estado', ['Pendiente','Contabilizado'])->exists()) {
+                return 'Resuelva o retire primero los complementos de este mes y de los posteriores.';
+            }
             $proceso = $this->get_estado($fecha);
             if (!$proceso) { return 'NO hay registros de contabilización de provisiones.'; }
             if ($procesoId !== null && (int)$proceso->id !== (int)$procesoId) {

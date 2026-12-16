@@ -30,6 +30,8 @@ class ConsolidadoPrestacionesController extends TransaccionController
     const OBSERVACION_CIERRE_TERMINACION = 'CIERRE POR TERMINACION DE CONTRATO.';
 
     protected $valor_consolidado_mes_cesantias = 0;
+    protected $contrato_complemento;
+    protected $saldos_complemento;
 
     /*
         Por cada empleado con movimiento liquida los conceptos automáticos, las cuotas y préstamos
@@ -49,6 +51,12 @@ class ConsolidadoPrestacionesController extends TransaccionController
 
     public function generar(Request $request)
     {
+        if ((string)$request->complemento === '1') {
+            return \App\Nomina\Services\ComplementosProvision::generar($request->fecha_final_promedios,
+                \App\Nomina\Services\ComplementosProvision::contratos($request->nom_contrato_ids),
+                (int)$request->almacenar_registros === 1, $request->motivo_complemento);
+        }
+        if ($request->nom_contrato_ids) { throw new \InvalidArgumentException('Active el modo complemento para procesar contratos específicos.'); }
         $request = clone $request;
         $request->merge(['fecha_final_promedios' => PeriodoPrestaciones::cierre($request->fecha_final_promedios)]);
         $operation = function () use ($request) {
@@ -59,6 +67,11 @@ class ConsolidadoPrestacionesController extends TransaccionController
             if ($request->almacenar_registros && ConsolidadoPrestacionesSociales::where('fecha_fin_mes', '>', PeriodoPrestaciones::limites($request->fecha_final_promedios)[1])->deEmpresa(PeriodoPrestaciones::empresa())->exists()) {
                 throw new \RuntimeException('Existen consolidados posteriores; no se modificará la cadena histórica.');
             }
+            if ($request->almacenar_registros && \Illuminate\Support\Facades\Schema::hasTable('nom_provisiones_complementos')
+                && \App\Nomina\ComplementoProvision::where('core_empresa_id', PeriodoPrestaciones::empresa())
+                    ->where('estado', 'Pendiente')->where('fecha_fin_mes', '<=', $request->fecha_final_promedios)->exists()) {
+                throw new \RuntimeException('Hay complementos pendientes. Contabilícelos antes de regenerar el proceso general.');
+            }
             $filas = $this->calcular_consolidados($request);
             foreach ($filas as $fila) {
                 if (strpos($fila->estado, 'Error') === 0) {
@@ -68,6 +81,20 @@ class ConsolidadoPrestacionesController extends TransaccionController
             return $filas;
         };
         return $request->almacenar_registros ? PeriodoPrestaciones::ejecutar($operation) : $operation();
+    }
+
+    public function calcular_complemento($fecha, $contrato, $anteriores = null)
+    {
+        $this->contrato_complemento = (int)$contrato;
+        $this->saldos_complemento = $anteriores;
+        try {
+            $filas = $this->calcular_consolidados(new Request(['fecha_final_promedios'=>$fecha, 'almacenar_registros'=>0]));
+            foreach ($filas as $fila) { $fila->nom_contrato_id = $contrato; }
+            return $filas;
+        } finally {
+            $this->contrato_complemento = null;
+            $this->saldos_complemento = null;
+        }
     }
 
     protected function calcular_consolidados(Request $request)
@@ -101,6 +128,18 @@ class ConsolidadoPrestacionesController extends TransaccionController
                 'contrato' => $contrato, 'tercero' => $contrato->tercero, 'sin_movimiento' => true
             ];
             $ids[] = (int)$contrato->id;
+        }
+
+        if ($this->contrato_complemento) {
+            $id = $this->contrato_complemento;
+            $empleados_con_movimiento = array_values(array_filter($empleados_con_movimiento, function ($fila) use ($id) {
+                return (int)$fila->nom_contrato_id === $id;
+            }));
+            if (!$empleados_con_movimiento) {
+                $contrato = NomContrato::with('tercero')->findOrFail($id);
+                $empleados_con_movimiento[] = (object)['nom_contrato_id'=>$id, 'core_tercero_id'=>$contrato->core_tercero_id,
+                    'contrato'=>$contrato,'tercero'=>$contrato->tercero,'sin_movimiento'=>true];
+            }
         }
 
         $array_prestaciones_liquidadas = (object)[];
@@ -566,6 +605,9 @@ class ConsolidadoPrestacionesController extends TransaccionController
 
     public function get_registro_consolidado_mes_anterior( $fecha_final_promedios, $prestacion, $nom_contrato_id )
     {
+        if ($this->contrato_complemento && isset($this->saldos_complemento[$prestacion])) {
+            return new ConsolidadoPrestacionesSociales($this->saldos_complemento[$prestacion]);
+        }
         $limites = PeriodoPrestaciones::anterior($fecha_final_promedios);
         return ConsolidadoPrestacionesSociales::where([
                                                         [ 'tipo_prestacion', '=', $prestacion ],

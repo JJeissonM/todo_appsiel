@@ -8,5 +8,5 @@
 ?>
 @if($proceso_contabilizado)
     <span hidden data-proceso-contabilizado="{{ $proceso_contabilizado->id }}"
-          data-etiqueta="{{ $encabezado_doc->tipo_documento_app->prefijo }} {{ $encabezado_doc->consecutivo }} — {{ $proceso_contabilizado->fecha }}"></span>
+          data-etiqueta="{{ $encabezado_doc->tipo_documento_app->prefijo }} {{ $encabezado_doc->consecutivo }} — {{ $proceso_contabilizado->fecha }}{{ $proceso_contabilizado->proceso_contabilizado === \App\Nomina\Services\ContabilizacionComplementoProvision::PROCESO ? ' — Complemento' : '' }}"></span>
 @endif

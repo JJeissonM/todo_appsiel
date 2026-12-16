@@ -44,7 +44,8 @@ class ValidacionContabilizacionMensual
         }
         $registro = ContabilizacionProceso::where('id', (int)$request->contabilizacion_proceso_id)
             ->where('core_empresa_id', PeriodoPrestaciones::empresa())
-            ->where('proceso_contabilizado', $proceso)->where('estado', 'Activo')->first();
+            ->whereIn('proceso_contabilizado', $proceso === 'provision_prestaciones_sociales'
+                ? [$proceso, ContabilizacionComplementoProvision::PROCESO] : [$proceso])->where('estado', 'Activo')->first();
         if (!$registro) {
             throw new \InvalidArgumentException('El documento seleccionado no está contabilizado para este proceso y empresa. Actualice la página.');
         }

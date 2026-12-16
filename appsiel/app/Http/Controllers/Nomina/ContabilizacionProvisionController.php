@@ -20,6 +20,8 @@ class ContabilizacionProvisionController extends TransaccionController
     {
         try {
             ValidacionContabilizacionMensual::contabilizar($request);
+            if ((string)$request->complemento === '1') { return $this->contabilizar_complementos($request); }
+            if ($request->nom_contrato_ids) { throw new \InvalidArgumentException('Active el modo complemento para procesar contratos específicos.'); }
             $servicio = new ContabilizacionProvisionNomina($request->fecha_final_promedios, $request->core_tipo_doc_app_id);
             $proceso = $servicio->get_estado($request->fecha_final_promedios);
             if ($request->almacenar_registros) {
@@ -51,6 +53,33 @@ class ContabilizacionProvisionController extends TransaccionController
         }
     }
 
+    protected function contabilizar_complementos(Request $request)
+    {
+        $ids = \App\Nomina\Services\ComplementosProvision::contratos($request->nom_contrato_ids);
+        return PeriodoPrestaciones::ejecutar(function () use ($request, $ids) {
+            $vista = '';
+            foreach ($ids as $id) {
+                $servicio = new \App\Nomina\Services\ContabilizacionComplementoProvision(
+                    $request->fecha_final_promedios, $request->core_tipo_doc_app_id, $id);
+                $encabezado = $request->almacenar_registros ? $servicio->contabilizar() : $servicio->documento_contabilizado();
+                if ($encabezado) {
+                    $vista .= View::make('nomina.procesos.incluir.resultado_contabilizacion_provision_contabilizado',
+                        ['encabezado_doc'=>$encabezado,'accion'=>'validar'])->render();
+                } else {
+                    $lineas = $servicio->get_lineas_html_movimiento_contable();
+                    $tipo = TipoDocApp::findOrFail($request->core_tipo_doc_app_id);
+                    $vista .= View::make('nomina.procesos.incluir.resultado_contabilizacion_provision', [
+                        'encabezado_doc'=>(object)['fecha'=>$servicio->fecha_final_promedios,
+                            'tipo_documento_app'=>(object)['prefijo'=>$tipo->prefijo],'consecutivo'=>0,
+                            'descripcion'=>'Complemento del contrato #'.$id.': únicamente diferencias'],
+                        'lineas_tabla'=>$lineas,'valor_debito_total'=>$servicio->valor_debito_total,
+                        'valor_credito_total'=>$servicio->valor_credito_total,'contabilizado'=>false])->render();
+                }
+            }
+            return $vista;
+        });
+    }
+
     public function retirar(Request $request, $fecha_final_promedios = null)
     {
         $fechaSeleccionada = null;
@@ -58,6 +87,9 @@ class ContabilizacionProvisionController extends TransaccionController
             $resultado_retiro = PeriodoPrestaciones::ejecutar(function () use ($request, $fecha_final_promedios, &$fechaSeleccionada) {
                 $proceso = ValidacionContabilizacionMensual::retirar($request, 'provision_prestaciones_sociales', $fecha_final_promedios);
                 $fechaSeleccionada = $proceso->fecha;
+                if ($proceso->proceso_contabilizado === \App\Nomina\Services\ContabilizacionComplementoProvision::PROCESO) {
+                    return \App\Nomina\Services\ContabilizacionComplementoProvision::retirar_complemento($proceso);
+                }
                 $servicio = new ContabilizacionProvisionNomina(0, 0);
                 return $servicio->retirar_contabilizacion($proceso->fecha, $proceso->id);
             });

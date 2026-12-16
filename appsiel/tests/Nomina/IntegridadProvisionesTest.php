@@ -886,6 +886,187 @@ class IntegridadProvisionesTest extends TestCase
         $this->rechazaSinEscrituras(function () { $this->servicio()->contabilizar(); });
     }
 
+    protected function prepararComplementos($valorOriginal = 100)
+    {
+        require_once __DIR__.'/../../database/migrations/2026_12_16_000008_create_nom_provisiones_complementos.php';
+        (new CreateNomProvisionesComplementos)->up();
+        // Equivalente SQLite de la unicidad mensual generada en MySQL: los complementos quedan fuera.
+        DB::statement("CREATE UNIQUE INDEX provision_general_unica ON nom_contabilizaciones_procesos (core_empresa_id, substr(fecha,1,7)) WHERE proceso_contabilizado = 'provision_prestaciones_sociales'");
+        DB::table('nom_contratos')->where('id',1)->update(['fecha_ingreso'=>'2026-08-01']);
+        ConsolidadoPrestacionesSociales::query()->update(['fecha_fin_mes'=>'2026-08-30',
+            'valor_consolidado_mes'=>$valorOriginal,'valor_acumulado'=>$valorOriginal]);
+        DB::table('nom_conceptos')->insert(['id'=>100,'modo_liquidacion_id'=>1,'forma_parte_basico'=>1]);
+        $header = $this->servicio('2026-08-30')->contabilizar();
+        DB::table('nom_doc_registros')->insert(['nom_contrato_id'=>1,'core_tercero_id'=>1,'core_empresa_id'=>1,
+            'fecha'=>'2026-08-30','nom_concepto_id'=>100,'valor_devengo'=>3000000]);
+        return $header;
+    }
+
+    protected function generarComplemento($ids = [1], $guardar = true)
+    {
+        return (new ConsolidadoPrestacionesController)->generar(new Request([
+            'fecha_final_promedios'=>'2026-08-30','complemento'=>1,'nom_contrato_ids'=>$ids,
+            'almacenar_registros'=>$guardar ? 1 : 0,'motivo_complemento'=>'Nómina liquidada posteriormente'
+        ]));
+    }
+
+    protected function contabilidadComplemento($id = 1, $fecha = '2026-08-30')
+    {
+        return new App\Nomina\Services\ContabilizacionComplementoProvision($fecha,15,$id);
+    }
+
+    public function test_complemento_faltante_respeta_original_y_repeticion_no_duplica()
+    {
+        $original=$this->prepararComplementos(0);
+        DB::table('core_terceros')->insert(['id'=>3,'core_empresa_id'=>1,'numero_identificacion'=>'3','descripcion'=>'Pendiente']);
+        DB::table('nom_contratos')->insert(['id'=>3,'core_tercero_id'=>3,'grupo_empleado_id'=>1,
+            'fecha_ingreso'=>'2026-08-01','contrato_hasta'=>'2027-06-30','estado'=>'Activo','tipo_cotizante'=>1,'sueldo'=>3000000]);
+        DB::table('nom_doc_registros')->insert(['nom_contrato_id'=>3,'core_tercero_id'=>3,'core_empresa_id'=>1,
+            'fecha'=>'2026-08-30','nom_concepto_id'=>100,'valor_devengo'=>3000000]);
+        $movOriginal=DB::table('contab_movimientos')->orderBy('id')->get();
+        $saldosOriginal=DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get();
+        $this->generarComplemento([3],false);
+        $this->assertEquals(0,DB::table('nom_provisiones_complementos')->count());
+        $this->generarComplemento([3]); $this->generarComplemento([3]);
+        $this->assertEquals(1,DB::table('nom_provisiones_complementos')->count());
+        $this->assertEquals($saldosOriginal,DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get());
+        $header=$this->contabilidadComplemento(3)->contabilizar();
+        $this->assertNotEquals($original->id,$header->id);
+        $this->assertEquals(4,ConsolidadoPrestacionesSociales::where('nom_contrato_id',3)->where('estado','Contabilizado')->count());
+        $this->assertEquals($movOriginal,DB::table('contab_movimientos')->where('consecutivo',$original->consecutivo)->orderBy('id')->get());
+        $this->assertEquals($header->id,$this->contabilidadComplemento(3)->contabilizar()->id);
+        $this->generarComplemento([3]);
+        $this->assertEquals(1,DB::table('nom_provisiones_complementos')->count());
+        $this->assertEquals($original->id,$this->servicio('2026-08-30')->contabilizar()->id);
+    }
+
+    public function test_complemento_contabiliza_solo_diferencia_y_retiro_restaura_saldos()
+    {
+        $original=$this->prepararComplementos();
+        $antes=DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get();
+        $this->generarComplemento();
+        $ajuste=App\Nomina\ComplementoProvision::first();
+        $nuevos=json_decode($ajuste->datos_nuevos,true);
+        $esperado=array_sum(array_map(function ($fila) { return abs($fila['valor_consolidado_mes'] - 100); },$nuevos));
+        $header=$this->contabilidadComplemento()->contabilizar();
+        $this->assertEquals($esperado,$header->valor_total);
+        $this->assertEquals(400,DB::table('contab_doc_encabezados')->where('id',$original->id)->value('valor_total'));
+        $this->assertEquals(0,DB::table('contab_movimientos')->where('consecutivo',$header->consecutivo)->sum('valor_saldo'));
+        $proceso=App\Nomina\ContabilizacionProceso::where('proceso_contabilizado',App\Nomina\Services\ContabilizacionComplementoProvision::PROCESO)->first();
+        $this->assertEquals('ok',App\Nomina\Services\ContabilizacionComplementoProvision::retirar_complemento($proceso));
+        $restaurados=DB::table('nom_consolidados_prestaciones_sociales')->orderBy('id')->get();
+        foreach ($antes as $i=>$fila) {
+            foreach (['valor_acumulado','valor_consolidado_mes','estado','id'] as $campo) {
+                $this->assertEquals($fila->$campo,$restaurados[$i]->$campo);
+            }
+        }
+        $this->assertEquals('Anulado',$ajuste->fresh()->estado);
+    }
+
+    public function test_complemento_propaga_saldos_solo_del_contrato_y_exige_orden_mensual()
+    {
+        $this->prepararComplementos();
+        foreach (ConsolidadoPrestacionesSociales::all() as $fila) {
+            $datos=$fila->getAttributes(); unset($datos['id'],$datos['created_at'],$datos['updated_at']);
+            $datos['fecha_fin_mes']='2026-09-30'; $datos['valor_acumulado_mes_anterior']=100;
+            $datos['valor_acumulado']=200; $datos['estado']='Activo';
+            ConsolidadoPrestacionesSociales::create($datos);
+        }
+        $this->servicio('2026-09-30')->contabilizar();
+        DB::table('nom_doc_registros')->insert(['nom_contrato_id'=>1,'core_tercero_id'=>1,'core_empresa_id'=>1,
+            'fecha'=>'2026-09-30','nom_concepto_id'=>100,'valor_devengo'=>3000000]);
+        $this->generarComplemento();
+        $this->assertEquals(2,DB::table('nom_provisiones_complementos')->where('estado','Pendiente')->count());
+        try { $this->contabilidadComplemento(1,'2026-09-30')->contabilizar(); $this->fail('No puede saltar agosto'); }
+        catch (RuntimeException $e) { $this->assertContains('primero',$e->getMessage()); }
+        $this->contabilidadComplemento()->contabilizar();
+        $this->contabilidadComplemento(1,'2026-09-30')->contabilizar();
+        foreach (ConsolidadoPrestacionesSociales::where('fecha_fin_mes','2026-09-30')->get() as $septiembre) {
+            $agosto=ConsolidadoPrestacionesSociales::where('fecha_fin_mes','2026-08-30')->where('tipo_prestacion',$septiembre->tipo_prestacion)->first();
+            $this->assertEquals($agosto->valor_acumulado,$septiembre->valor_acumulado_mes_anterior);
+        }
+        $this->assertEquals(0,DB::table('nom_provisiones_complementos')->where('estado','Pendiente')->count());
+    }
+
+    public function test_complemento_rechaza_empresa_ajena_y_snapshot_alterado()
+    {
+        $this->prepararComplementos();
+        try { $this->generarComplemento([2]); $this->fail('No debe aceptar otra empresa'); }
+        catch (InvalidArgumentException $e) { $this->assertContains('otra empresa',$e->getMessage()); }
+        $this->generarComplemento();
+        ConsolidadoPrestacionesSociales::where('tipo_prestacion','vacaciones')->update(['valor_acumulado'=>200]);
+        try { $this->contabilidadComplemento()->contabilizar(); $this->fail('No debe contabilizar datos diferentes'); }
+        catch (RuntimeException $e) { $this->assertContains('cambió',$e->getMessage()); }
+        $this->assertEquals(1,DB::table('contab_doc_encabezados')->count());
+        $this->assertEquals('Pendiente',App\Nomina\ComplementoProvision::first()->estado);
+    }
+
+    public function test_complemento_fallo_de_movimiento_revierte_documento_saldos_y_estado()
+    {
+        $this->prepararComplementos(); $this->generarComplemento();
+        $tablas=['contab_doc_encabezados','contab_movimientos','contab_doc_registros','cxp_movimientos',
+            'nom_contabilizaciones_procesos','nom_consolidados_prestaciones_sociales','nom_provisiones_complementos'];
+        $antes=[]; foreach ($tablas as $tabla) { $antes[$tabla]=DB::table($tabla)->orderBy('id')->get(); }
+        ContabMovimiento::creating(function () { throw new RuntimeException('Fallo de complemento simulado'); });
+        try { $this->contabilidadComplemento()->contabilizar(); $this->fail('Debe fallar'); }
+        catch (RuntimeException $e) { $this->assertContains('simulado',$e->getMessage()); }
+        foreach ($tablas as $tabla) { $this->assertEquals($antes[$tabla],DB::table($tabla)->orderBy('id')->get(),$tabla); }
+    }
+
+    public function test_complemento_negativo_invierte_partidas_y_exige_conciliar_cxp()
+    {
+        $this->prepararComplementos(1000000); $this->generarComplemento();
+        try { $this->contabilidadComplemento()->contabilizar(); $this->fail('Debe proteger CxP pendientes'); }
+        catch (RuntimeException $e) { $this->assertContains('CxP pendientes',$e->getMessage()); }
+        DB::table('cxp_movimientos')->update(['saldo_pendiente'=>0,'valor_pagado'=>DB::raw('valor_documento')]);
+        $header=$this->contabilidadComplemento()->contabilizar();
+        $lineas=DB::table('contab_movimientos')->where('consecutivo',$header->consecutivo)->get();
+        foreach ($lineas as $linea) {
+            if ($linea->contab_cuenta_id == 10) { $this->assertLessThan(0,$linea->valor_credito); $this->assertEquals(0,$linea->valor_debito); }
+            if ($linea->contab_cuenta_id == 20) { $this->assertGreaterThan(0,$linea->valor_debito); $this->assertEquals(0,$linea->valor_credito); }
+        }
+        $this->assertEquals(0,DB::table('contab_movimientos')->where('consecutivo',$header->consecutivo)->sum('valor_saldo'));
+    }
+
+    public function test_complemento_sin_diferencia_de_gasto_actualiza_saldo_con_trazabilidad()
+    {
+        $this->prepararComplementos(); $this->generarComplemento();
+        $this->contabilidadComplemento()->contabilizar();
+        DB::table('nom_doc_registros')->insert(['nom_contrato_id'=>1,'core_tercero_id'=>1,'core_empresa_id'=>1,
+            'fecha'=>'2026-08-30','nom_concepto_id'=>1,'valor_devengo'=>500]);
+        $antes=ConsolidadoPrestacionesSociales::where('tipo_prestacion','vacaciones')->first()->valor_acumulado;
+        $this->generarComplemento();
+        $header=$this->contabilidadComplemento()->contabilizar();
+        $this->assertEquals(0,$header->valor_total);
+        $this->assertEquals(0,DB::table('contab_movimientos')->where('consecutivo',$header->consecutivo)->count());
+        $this->assertEquals($antes-500,ConsolidadoPrestacionesSociales::where('tipo_prestacion','vacaciones')->first()->valor_acumulado);
+        $this->assertEquals($header->id,$this->contabilidadComplemento()->contabilizar()->id);
+        $this->assertEquals(2,DB::table('nom_provisiones_complementos')->where('estado','Contabilizado')->count());
+    }
+
+    public function test_complemento_pendiente_bloquea_proceso_general_y_no_reescribe_otras_personas()
+    {
+        $this->prepararComplementos(); $this->generarComplemento();
+        try { $this->servicio('2026-08-30')->contabilizar(); $this->fail('Debe terminar los complementos pendientes'); }
+        catch (RuntimeException $e) { $this->assertContains('complementos pendientes',$e->getMessage()); }
+        $this->assertEquals(1,DB::table('contab_doc_encabezados')->count());
+        $this->assertEquals(400,ConsolidadoPrestacionesSociales::sum('valor_consolidado_mes'));
+        $this->assertContains('complementos',$this->servicio('2026-08-30')->retirar_contabilizacion('2026-08-30'));
+    }
+
+    public function test_complemento_revalida_nomina_modificada_despues_de_generar()
+    {
+        $this->prepararComplementos(); $this->generarComplemento();
+        DB::table('nom_doc_registros')->insert(['nom_contrato_id'=>1,'core_tercero_id'=>1,'core_empresa_id'=>1,
+            'fecha'=>'2026-08-30','nom_concepto_id'=>1,'valor_devengo'=>500]);
+        try { $this->contabilidadComplemento()->contabilizar(); $this->fail('Debe recalcular con la nómina nueva'); }
+        catch (RuntimeException $e) { $this->assertContains('cambiaron después',$e->getMessage()); }
+        $this->assertEquals(1,DB::table('contab_doc_encabezados')->count());
+        $this->generarComplemento();
+        $this->contabilidadComplemento()->contabilizar();
+        $this->assertEquals(1,DB::table('nom_provisiones_complementos')->count());
+    }
+
     protected function servicio($fecha = '2026-06-30')
     {
         return new ContabilizacionProvisionNomina($fecha, 15);

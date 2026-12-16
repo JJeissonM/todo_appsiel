@@ -11,6 +11,7 @@
 @section('formulario')
 	<div class="row" id="div_formulario">
 		{{ Form::open(['url'=>'nom_consolidar_prestaciones','id'=>'formulario_inicial','files' => true]) }}
+            @include('nomina.procesos.incluir.seleccion_complemento_provisiones', ['pedir_motivo_complemento'=>true])
 							
 			<div class="row" style="padding:5px;">
 				<label class="control-label col-sm-4" > <b> *Opciones de liquidación: </b> </label>
@@ -69,7 +70,7 @@
 			$("#btn_liquidar").on('click',function(event){
 		    	event.preventDefault();
 
-		    	if ( !validar_requeridos() )
+                if ( !validar_requeridos() || !document.getElementById("formulario_inicial").checkValidity() )
 		    	{
 		    		return false;
 		    	}
@@ -106,7 +107,7 @@
 			$("#btn_retirar").on('click',function(event){
 		    	event.preventDefault();
 
-		    	if ( !validar_requeridos() )
+                if ( !validar_requeridos() || !document.getElementById("formulario_inicial").checkValidity() )
 		    	{
 		    		return false;
 		    	}

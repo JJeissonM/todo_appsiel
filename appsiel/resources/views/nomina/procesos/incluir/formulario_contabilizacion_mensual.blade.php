@@ -26,6 +26,9 @@
     <div class="col-sm-6 contabilizacion-mensual-columna">
         <h4>Contabilizar</h4>
         {{ Form::open(['url' => $url_contabilizar, 'id' => 'formulario_contabilizar']) }}
+            @if($proceso === 'provision_prestaciones_sociales')
+                @include('nomina.procesos.incluir.seleccion_complemento_provisiones')
+            @endif
             <div class="contabilizacion-mensual-campo">
                 <label for="fecha_final_promedios">*Fecha de cierre del mes:</label>
                 {{ Form::date('fecha_final_promedios', $fecha_cierre, ['class' => 'form-control', 'id' => 'fecha_final_promedios', 'required']) }}

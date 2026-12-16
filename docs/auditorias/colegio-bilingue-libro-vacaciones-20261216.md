@@ -179,3 +179,25 @@ Esta sección describe las correcciones locales. Los hallazgos anteriores docume
 Resultado final: **145 pruebas y 2.631 aserciones correctas**, además de revisión de sintaxis de 21 archivos PHP y `git diff --check` sin errores. Suite aislada sobre SQLite, sin `.env` ni acceso a producción: pruebas de calendario y compensación, período previsto, integridad del libro, provisiones, primas, docentes, salarios históricos, parametrización, PILA, secuencias y retiro personalizado. Se agregan regresiones de rollback del CRUD completo y del adicional, auditoría, calendario vacío, retiro inverso, anticipos negativos, corte histórico, compensación en terminación, historia incompleta, unicidad y descansos duplicados. No constituye una prueba de carga ni una prueba de concurrencia sobre MySQL/InnoDB.
 
 Las correcciones no equivalen a certificación integral de cumplimiento. Sigue siendo necesario verificar la documentación histórica, la clasificación laboral efectiva, las agrupaciones salariales y su promedio anual para salarios variables. No se implementa en este cambio un módulo nuevo de interrupción/reanudación ni de autorización de acumulación: el control de seis días continuos y límites de dos/cuatro años requiere revisar períodos y disfrute efectivamente soportados, especialmente mientras la historia digital siga incompleta. No se asume que esos requisitos se cumplen por existir un pago o una referencia. La programación continúa admitiendo días enteros; no se habilitan medias jornadas en este cambio.
+
+
+## Complementos de provisiones por contrato — 16/12/2026
+
+Se incorpora un modo explícito de complemento tanto en generación de consolidados como en contabilización de provisiones. Atiende contratos faltantes y diferencias de contratos ya contabilizados, con comprobantes adicionales; conserva los movimientos originales, incluidos los migrados.
+
+Antes de usarlo, aplicar `appsiel/database/migrations/2026_12_16_000008_create_nom_provisiones_complementos.php`. La tabla nueva es transaccional y conserva por revisión la empresa, contrato, mes, motivo, usuario, cálculo anterior/nuevo y proceso contable. No se ejecutó esta migración ni se modificó producción desde esta sesión.
+
+Flujo:
+
+1. En **Generar consolidados**, seleccionar **Complemento por empleados**, contratos y motivo; previsualizar y luego almacenar. Se calculan las cuatro prestaciones. Si ya existen meses posteriores para esos contratos, se preparan también sus saldos corregidos en orden. No se afecta a otros contratos.
+2. La preparación almacena revisiones pendientes en `nom_provisiones_complementos`; el consolidado oficial conserva sus importes hasta contabilizar. La generación y su previsualización no insertan movimientos contables.
+3. En **Contabilización de provisiones**, seleccionar el mismo modo, contratos y mes. Previsualizar las diferencias y contabilizar mes a mes, desde el más antiguo pendiente. Se genera un comprobante por contrato, identificado como `PROV-NOM-COMP-ID`, con proceso `provision_prestaciones_complemento`. Se mantiene la unicidad del proceso general mensual.
+4. Al terminar cada contabilización se aplican los nuevos saldos oficiales y se marca la revisión. Repetir sin cambios devuelve el comprobante existente. Un cambio posterior de nómina requiere generar una nueva revisión; nunca suma otra vez el mismo gasto completo.
+
+Las diferencias negativas invierten débito/crédito. Si hay CxP de provisiones pendientes para la prestación/tercero, el proceso exige conciliarlas antes de disminuir la provisión, sin alterar silenciosamente dichos auxiliares. Un cambio solo de pagos o saldos puede producir diferencia contable cero: conserva una nota sin movimientos con la trazabilidad del ajuste y aplica el saldo oficial.
+
+La contabilización vuelve a validar nómina, parámetros, saldo anterior y cálculo oficial, y detiene la operación si cambiaron después de preparar el complemento. Las selecciones se validan por contrato y empresa; incluyen contratos retirados. Se exige completar primero los complementos anteriores del contrato. El proceso general no ignora complementos pendientes.
+
+El retiro usa la columna independiente y el documento seleccionado. Para complementos, valida dependencias posteriores, la revisión más reciente, saldos y ausencia de abonos; anula únicamente su comprobante y restaura el cálculo anterior. El retiro general no elimina un mes con complementos pendientes o contabilizados. La preparación de complementos no habilita el botón que retira todos los consolidados del mes.
+
+Pruebas con Eloquent y SQLite cubren faltantes, comprobante original de valor cero, diferencias, repetición, propagación mensual, empresa ajena, cambios de origen/nómina, rollback de escrituras y secuencia, CxP, inversión de partidas, cambios de saldo sin gasto y retiro. Se reproduce con un índice parcial la unicidad mensual equivalente a la columna generada de MySQL; no constituye una prueba concurrente en MySQL de producción.
