@@ -45,7 +45,7 @@ class ModernizeWebsiteCms extends Migration
 
     public function down()
     {
-        if (!Schema::hasTable('pw_seccion')) return;
+        if (!Schema::hasTable('pw_seccion') || !Schema::hasTable('pw_paginas')) return;
         Schema::table('pw_paginas', function (Blueprint $table) {
             $table->dropUnique('pw_paginas_slug_unique');
             $table->dropColumn(array('meta_description', 'template'));

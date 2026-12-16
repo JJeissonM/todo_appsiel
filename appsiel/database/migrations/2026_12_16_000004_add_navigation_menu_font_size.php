@@ -8,6 +8,7 @@ class AddNavigationMenuFontSize extends Migration
 {
     public function up()
     {
+        if (!Schema::hasTable('pw_navegacion') || Schema::hasColumn('pw_navegacion', 'menu_font_size')) return;
         Schema::table('pw_navegacion', function (Blueprint $table) {
             $table->unsignedSmallInteger('menu_font_size')->nullable();
         });
@@ -15,6 +16,7 @@ class AddNavigationMenuFontSize extends Migration
 
     public function down()
     {
+        if (!Schema::hasTable('pw_navegacion') || !Schema::hasColumn('pw_navegacion', 'menu_font_size')) return;
         Schema::table('pw_navegacion', function (Blueprint $table) {
             $table->dropColumn('menu_font_size');
         });

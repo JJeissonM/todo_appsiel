@@ -8,13 +8,14 @@ class ReorganizeWebsiteMenu extends Migration
 {
     public function up()
     {
-        if (!Schema::hasTable('permissions') || !Schema::hasTable('sys_aplicaciones')) return;
+        if (!$this->hasCmsTables()) return;
         $appId = DB::table('sys_aplicaciones')->where('app', 'pagina_web')->value('id');
         if ($appId) app(\App\PaginaWeb\Services\CmsMenuService::class)->install($appId);
     }
 
     public function down()
     {
+        if (!$this->hasCmsTables()) return;
         $appId = DB::table('sys_aplicaciones')->where('app', 'pagina_web')->value('id');
         if (!$appId) return;
         DB::transaction(function () use ($appId) {
@@ -27,4 +28,12 @@ class ReorganizeWebsiteMenu extends Migration
         });
         app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
     }
+    private function hasCmsTables()
+    {
+        foreach (array('pw_seccion','permissions','sys_aplicaciones','role_has_permissions','user_has_permissions') as $table) {
+            if (!Schema::hasTable($table)) return false;
+        }
+        return true;
+    }
+
 }

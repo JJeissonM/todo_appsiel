@@ -175,3 +175,13 @@ En la revisión ampliada de hotel/CMS se encontró un fallo previo en
 (CxC/DocCruceController: no encuentra el movimiento a reversar). Se reprodujo cargando
 las clases originales de HotelReservation y HotelReservationService de HEAD. No se
 modificó ese flujo financiero como parte de esta entrega.
+
+## Migraciones en instalaciones sin Página Web
+
+Las migraciones del CMS verifican la existencia de sus tablas antes de alterarlas o registrar menús. Si faltan las tablas base `pw_seccion`, `pw_paginas` o `pw_widget`, se omiten la creación de tablas de reservas web y los metadatos que dependan de ellas. Las modificaciones de navegación, pie y notificaciones también se omiten cuando su tabla no existe. Esto permite actualizar otras aplicaciones sin instalar el CMS.
+
+Si una actualización falló porque faltaba `pw_navegacion` o `pw_footer`, despliega estos archivos corregidos y vuelve a ejecutar `php artisan migrate --force`. No es necesario hacer rollback ni crear tablas vacías para superar ese error. Las migraciones anteriores ya completadas no se repiten.
+
+Una migración omitida por ausencia del módulo queda registrada por Laravel. Si después se instala Página Web en esa instancia, su instalación debe incluir el esquema base y las actualizaciones del CMS; ejecutar nuevamente `migrate` no vuelve a ejecutar por sí solo las migraciones registradas.
+
+Las pruebas de estas migraciones usan una base MySQL temporal independiente y la eliminan al finalizar; requieren permiso para crear bases de datos y nunca alteran las tablas del sitio configurado.

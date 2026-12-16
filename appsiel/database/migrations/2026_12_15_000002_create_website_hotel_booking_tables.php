@@ -8,7 +8,8 @@ class CreateWebsiteHotelBookingTables extends Migration
 {
     public function up()
     {
-        Schema::create('pw_hotel_sites', function (Blueprint $table) {
+        if (!Schema::hasTable('pw_seccion') || !Schema::hasTable('pw_paginas') || !Schema::hasTable('pw_widget')) return;
+        if (!Schema::hasTable('pw_hotel_sites')) Schema::create('pw_hotel_sites', function (Blueprint $table) {
             $table->increments('id');
             $table->integer('empresa_id')->unsigned()->unique();
             $table->string('name');
@@ -20,7 +21,7 @@ class CreateWebsiteHotelBookingTables extends Migration
             $table->text('terms');
             $table->timestamps();
         });
-        Schema::create('pw_hotel_booking_sections', function (Blueprint $table) {
+        if (!Schema::hasTable('pw_hotel_booking_sections')) Schema::create('pw_hotel_booking_sections', function (Blueprint $table) {
             $table->increments('id');
             $table->integer('widget_id')->unsigned()->unique();
             $table->integer('site_id')->unsigned()->index();
@@ -28,7 +29,7 @@ class CreateWebsiteHotelBookingTables extends Migration
             $table->text('introduction')->nullable();
             $table->timestamps();
         });
-        Schema::create('pw_hotel_bookings', function (Blueprint $table) {
+        if (!Schema::hasTable('pw_hotel_bookings')) Schema::create('pw_hotel_bookings', function (Blueprint $table) {
             $table->increments('id');
             $table->integer('site_id')->unsigned()->index();
             $table->integer('reservation_id')->unsigned()->unique();
