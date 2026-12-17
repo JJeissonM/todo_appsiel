@@ -55,7 +55,7 @@
 
     .balance {
         background: #e5ebf7;
-        color: #294c91;
+        color: #20633c;
     }
 
     .negative {
@@ -63,7 +63,7 @@
     }
 
     .positive {
-        color: #2268ac;
+        color: #20633c;
     }
 
     .muted {
@@ -132,8 +132,8 @@
 @php
 $presentation = \App\Inventarios\Services\PhysicalBalancePresentation::prepare($datos_balance);
 $format = function ($value) {
-if ((float)$value == 0.0) return '';
-$decimals = abs($value - round($value, 2)) > 0.0000001 ? 4 : 2;
+if ((float)$value == 0.0) return '0';
+$decimals = 1;
 return rtrim(rtrim(number_format($value, $decimals, ',', '.'), '0'), ',');
 };
 @endphp
@@ -207,7 +207,7 @@ return rtrim(rtrim(number_format($value, $decimals, ',', '.'), '0'), ',');
         <tr>
             <th style="width:14%">Tipo</th>
             <th style="width:14%">Sigla</th>
-            <th>Descripción del motivo</th>
+            <th align="left">Descripción del motivo</th>
         </tr>
     </thead>
     <tbody>
