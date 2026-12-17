@@ -107,6 +107,10 @@
                 <tr>
                     <td colspan="5">
                         <b>Tercero:</b> {{ $doc_encabezado->tercero_nombre_completo }}
+                        @if (in_array((int)$doc_encabezado->core_tipo_transaccion_id, [1, 3], true))
+                            <br />
+                            <b>Bodega:</b> {{ $doc_encabezado->bodega_descripcion }}
+                        @endif
                         <br />
                         <b>{{ config("configuracion.tipo_identificador") }}: </b>
                         @if( config("configuracion.tipo_identificador") == 'NIT') {{ number_format( $doc_encabezado->numero_identificacion, 0, ',', '.') }}	@else {{ $doc_encabezado->numero_identificacion}} @endif - {{ $empresa->digito_verificacion }}

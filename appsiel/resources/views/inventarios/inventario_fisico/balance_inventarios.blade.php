@@ -177,7 +177,7 @@ return rtrim(rtrim(number_format($value, $decimals, ',', '.'), '0'), ',');
         <tbody>
             @forelse($datos_balance['items'] as $item)
             <tr>
-                <td>{{ $item->id }}</td>
+                <td align="center">{{ $item->id }}</td>
                 <td>{{ $item->descripcion }} <span class="muted">({{ $item->unidad_medida1 }})</span></td>
                 <td class="num">{{ $format($item->saldo_ini) }}</td>
                 @foreach($columns as $column)
@@ -220,7 +220,7 @@ return rtrim(rtrim(number_format($value, $decimals, ',', '.'), '0'), ',');
         @endforeach
     </tbody>
 </table>
-<p class="muted">Ini.: saldo inicial · Final: saldo del sistema · I.F.: conteo físico · Dif.: diferencia.</p>
+<p class="muted"><b>Ini.:</b> saldo inicial · <b>Final</b>: saldo del sistema · <b>I.F.</b>: conteo físico · <b>Dif.</b>: diferencia.</p>
 <p>
     <b>Fórmulas</b>
     <br>Final = Inicial + Entradas + Salidas (con su signo). 

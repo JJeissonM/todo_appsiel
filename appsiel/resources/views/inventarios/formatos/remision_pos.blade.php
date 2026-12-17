@@ -119,6 +119,12 @@
                 {{ $doc_encabezado->tercero_nombre_completo }}
             </td>
         </tr>
+        @if (in_array((int)$doc_encabezado->core_tipo_transaccion_id, [1, 3], true))
+            <tr>
+                <td class="label-pos">Bodega:</td>
+                <td class="valor-pos">{{ $doc_encabezado->bodega_descripcion }}</td>
+            </tr>
+        @endif
         @if ( (int)$doc_encabezado->core_tipo_transaccion_id === 2 )
             <tr>
                 <td class="label-pos">
