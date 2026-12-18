@@ -142,7 +142,7 @@ class PrimaServicios implements Estrategia
                 
                 $valor_agrupacion_x_dia = 0;                
 
-                $valor_acumulado_agrupacion = PrestacionSocial::get_valor_acumulado_agrupacion_entre_meses_conceptos_no_salario( $empleado, $parametros_prestacion->nom_agrupacion_id, $fecha_inicial, $fecha_final );
+                $valor_acumulado_agrupacion = PrestacionSocial::get_valor_acumulado_para_prima( $empleado, $parametros_prestacion->nom_agrupacion_id, $fecha_inicial, $fecha_final, true );
                 
                 if ( $cantidad_dias != 0 )
                 {
@@ -165,7 +165,7 @@ class PrimaServicios implements Estrategia
             
             case 'promedio_agrupacion':
 
-                $valor_acumulado_agrupacion = PrestacionSocial::get_valor_acumulado_agrupacion_entre_meses(
+                $valor_acumulado_agrupacion = PrestacionSocial::get_valor_acumulado_para_prima(
                     $empleado,
                     $parametros_prestacion->nom_agrupacion_id,
                     $fecha_inicial,
@@ -196,7 +196,10 @@ class PrimaServicios implements Estrategia
                 break;
         }
 
-        if ($parametros_prestacion->base_liquidacion == 'promedio_agrupacion')
+        // Con imputación por disfrute se conserva el promedio del semestre completo.
+        // No se sustituye por los tres últimos meses del cálculo histórico de docentes.
+        if ($parametros_prestacion->base_liquidacion == 'promedio_agrupacion'
+            && !\App\Nomina\Services\AcumuladoPrimaServicios::habilitado())
         {
             $base_diaria_docente = PrestacionSocial::get_valor_base_diaria_docente_salario_estable(
                 $empleado,

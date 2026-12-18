@@ -318,6 +318,25 @@
                     </div>
                 </div>
 
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="row" style="padding:5px;">
+                            {{ Form::bsSelect(
+                                'prima_vacaciones_por_disfrute',
+                                isset($parametros['prima_vacaciones_por_disfrute']) ? $parametros['prima_vacaciones_por_disfrute'] : '1',
+                                'Imputar vacaciones a la prima según su período de disfrute',
+                                ['1' => 'Sí', '0' => 'No'],
+                                ['class'=>'form-control', 'required'=>'required']
+                            ) }}
+                            <small class="help-block">
+                                Sí: distribuye los pagos de vacaciones entre los períodos de disfrute, incluidos anticipos de meses anteriores,
+                                y usa meses de 30 días para la base de la prima. Requiere el libro de vacaciones del pago.
+                                No: conserva la acumulación por fecha del registro de nómina.
+                            </small>
+                        </div>
+                    </div>
+                </div>
+
 				<h4> Parámetros generación Plaanilla integrada Autoliquidación de Aportes (PILA)  </h4>
 				<hr>
 				<div class="row">

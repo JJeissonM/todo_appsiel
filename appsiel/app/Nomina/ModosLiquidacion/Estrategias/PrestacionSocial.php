@@ -169,6 +169,27 @@ class PrestacionSocial
         return ( $total_devengos - $total_deducciones );
     }
 
+    public static function get_valor_acumulado_para_prima($empleado, $agrupacionId, $desde, $hasta, $soloNoSalario = false)
+    {
+        if (!\App\Nomina\Services\AcumuladoPrimaServicios::habilitado()) {
+            return $soloNoSalario
+                ? self::get_valor_acumulado_agrupacion_entre_meses_conceptos_no_salario($empleado, $agrupacionId, $desde, $hasta)
+                : self::get_valor_acumulado_agrupacion_entre_meses($empleado, $agrupacionId, $desde, $hasta);
+        }
+        $conceptos = self::get_agrupacion_validada($agrupacionId)->conceptos;
+        if ($soloNoSalario) {
+            // El sueldo ya remunera el descanso: ninguno de los conceptos de vacaciones se suma otra vez.
+            $vacacionesId = self::get_concepto_vacaciones_id($empleado);
+            $noHabilesId = (int)config('nomina.concepto_vacaciones_dias_no_habiles');
+            $conceptos = $conceptos->filter(function ($concepto) use ($vacacionesId, $noHabilesId) {
+                return !$concepto->forma_parte_basico && !in_array((int)$concepto->id, [$vacacionesId, $noHabilesId]);
+            });
+        }
+        return (new \App\Nomina\Services\AcumuladoPrimaServicios())->calcular(
+            $empleado, $conceptos->pluck('id')->toArray(), $desde, $hasta
+        );
+    }
+
     /**
      * Obtiene la base diaria del último salario mensual estable de un docente.
      *
