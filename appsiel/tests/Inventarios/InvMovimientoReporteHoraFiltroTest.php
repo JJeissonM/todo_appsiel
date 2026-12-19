@@ -179,18 +179,22 @@ class InvMovimientoReporteHoraFiltroTest extends TestCase
         $db->exec("UPDATE inv_movimientos SET created_at='2026-11-30 09:00:00' WHERE id=1");
         $this->assertSame('2026-11-30 09:00:00', $db->query("SELECT $sql FROM inv_movimientos WHERE id=1")->fetchColumn());
 
-        // Una fecha futura respecto a la creación se coloca después de
-        // los movimientos normales del mismo día, únicamente con la opción activa.
-        $db->exec("UPDATE inv_movimientos SET turno_operativo_id=NULL, fecha='2026-12-02' WHERE id=1");
+        // Caso SA 1715: fecha 4 de diciembre, registrado el 19 de diciembre.
+        $db->exec("UPDATE inv_doc_encabezados SET created_at='2026-12-19 05:57:01' WHERE id=1");
+        $db->exec("UPDATE inv_movimientos SET turno_operativo_id=NULL, fecha='2026-12-04' WHERE id=1");
+        $db->exec("UPDATE inv_doc_encabezados SET created_at='2026-12-04 18:00:00' WHERE id=2");
+        $db->exec("UPDATE inv_movimientos SET fecha='2026-12-04' WHERE id=2");
         config(['inventarios.kardex_fecha_posterior_al_final_dia' => 0]);
         $orden = InvMovimiento::fechaHoraOrdenKardexSql();
-        $this->assertSame('2026-12-02 14:03:45', $db->query("SELECT $orden FROM inv_movimientos WHERE id=1")->fetchColumn());
+        $this->assertSame('2026-12-04 05:57:01', $db->query("SELECT $orden FROM inv_movimientos WHERE id=1")->fetchColumn());
+        $this->assertEquals([1, 2], $db->query("SELECT id FROM inv_movimientos ORDER BY $orden")->fetchAll(PDO::FETCH_COLUMN));
         config(['inventarios.kardex_fecha_posterior_al_final_dia' => 1]);
         $orden = InvMovimiento::fechaHoraOrdenKardexSql();
-        $this->assertSame('2026-12-02 23:59:59', $db->query("SELECT $orden FROM inv_movimientos WHERE id=1")->fetchColumn());
-        $this->assertSame('2026-12-01 15:00:00', $db->query("SELECT $orden FROM inv_movimientos WHERE id=2")->fetchColumn());
-        $db->exec("UPDATE inv_movimientos SET fecha='2026-12-02' WHERE id=2");
+        $this->assertSame('2026-12-04 23:59:59', $db->query("SELECT $orden FROM inv_movimientos WHERE id=1")->fetchColumn());
+        $this->assertSame('2026-12-04 18:00:00', $db->query("SELECT $orden FROM inv_movimientos WHERE id=2")->fetchColumn());
         $this->assertEquals([2, 1], $db->query("SELECT id FROM inv_movimientos ORDER BY $orden")->fetchAll(PDO::FETCH_COLUMN));
+        $db->exec("UPDATE inv_movimientos SET fecha='2026-12-05' WHERE id=2");
+        $this->assertSame('2026-12-05 18:00:00', $db->query("SELECT $orden FROM inv_movimientos WHERE id=2")->fetchColumn());
         $db->exec('UPDATE inv_movimientos SET turno_operativo_id=10 WHERE id=1');
         $this->assertSame('2026-11-30 09:00:00', $db->query("SELECT $orden FROM inv_movimientos WHERE id=1")->fetchColumn());
         $db->exec("UPDATE inv_movimientos SET created_at='2026-12-02 18:00:00' WHERE id=1");

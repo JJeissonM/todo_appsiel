@@ -823,7 +823,7 @@ class InvMovimiento extends Model
         if (!(int)config('inventarios.kardex_fecha_posterior_al_final_dia', 0)) {
             return $normal;
         }
-        $sinTurno = 'CASE WHEN inv_movimientos.fecha > DATE(' . self::fechaHoraCreacionDocumentoSql() . ') '
+        $sinTurno = 'CASE WHEN inv_movimientos.fecha < DATE(' . self::fechaHoraCreacionDocumentoSql() . ') '
             . "THEN TIMESTAMP(inv_movimientos.fecha, '23:59:59') ELSE " . $normal . ' END';
         // El turno directo o recuperado desde el IF conserva su cronología.
         return self::fechaHoraEfectivaInventarioSql($sinTurno);

@@ -27,8 +27,8 @@
 				<h4> Parámetros Generales  </h4>
                 <div class="row">
                     <div class="col-md-6">
-                        {{ Form::bsSelect('kardex_fecha_posterior_al_final_dia', $parametros['kardex_fecha_posterior_al_final_dia'] ?? 0, 'Kardex: documentos con fecha posterior al final del día', ['No', 'Sí'], ['class' => 'form-control']) }}
-                        <p class="help-block">Si la fecha del movimiento es posterior al día de creación del documento, se ordena al final de su fecha. Solo afecta el orden del kardex; conserva la regla de los turnos operativos.</p>
+                        {{ Form::bsSelect('kardex_fecha_posterior_al_final_dia', $parametros['kardex_fecha_posterior_al_final_dia'] ?? 0, 'Kardex: documentos registrados posteriormente al final del día', ['No', 'Sí'], ['class' => 'form-control']) }}
+                        <p class="help-block">Si el documento se creó en un día posterior a la fecha del movimiento, se ordena al final de la fecha del movimiento. Solo afecta el orden del kardex; conserva la regla de los turnos operativos.</p>
                     </div>
                 </div>
 				<hr>
