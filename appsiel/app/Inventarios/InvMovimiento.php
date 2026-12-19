@@ -747,7 +747,7 @@ class InvMovimiento extends Model
                 $join->on('kardex_turno_operativo.id', '=', 'inv_movimientos.turno_operativo_id')
                     ->on('kardex_turno_operativo.core_empresa_id', '=', 'inv_movimientos.core_empresa_id');
             })
-            ->orderByRaw(self::fechaHoraReporteMovimientosSql(false) . ' ASC')
+            ->orderByRaw(self::fechaHoraOrdenKardexSql() . ' ASC')
             ->orderBy('inv_movimientos.created_at', 'ASC')
             ->orderBy('inv_movimientos.id', 'ASC');
     }
@@ -813,6 +813,19 @@ class InvMovimiento extends Model
 
         // Los ajustes sin turno también usan la fecha documental; los ajustes
         // vinculados a un IF con turno conservan la recuperación de su cierre.
+        return self::fechaHoraEfectivaInventarioSql($sinTurno);
+    }
+
+    /** Opción de presentación: no modifica fechas, horas ni cortes de existencias. */
+    public static function fechaHoraOrdenKardexSql()
+    {
+        $normal = self::fechaHoraReporteMovimientosSql(false);
+        if (!(int)config('inventarios.kardex_fecha_posterior_al_final_dia', 0)) {
+            return $normal;
+        }
+        $sinTurno = 'CASE WHEN inv_movimientos.fecha > DATE(' . self::fechaHoraCreacionDocumentoSql() . ') '
+            . "THEN TIMESTAMP(inv_movimientos.fecha, '23:59:59') ELSE " . $normal . ' END';
+        // El turno directo o recuperado desde el IF conserva su cronología.
         return self::fechaHoraEfectivaInventarioSql($sinTurno);
     }
 
