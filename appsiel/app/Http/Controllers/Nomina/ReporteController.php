@@ -302,7 +302,15 @@ class ReporteController extends Controller
 
         $vista = View::make('nomina.reportes.listado_acumulados2', compact('grupo_empleado','movimientos','conceptos','empleados','detalla_empleados','agrupacion','fecha_desde', 'fecha_hasta','valores_a_mostrar', 'documento_nomina' ))->render();
 
-        Cache::forever('pdf_reporte_' . json_decode($request->reporte_instancia)->id, $vista);
+        $reporteId = json_decode($request->reporte_instancia)->id;
+        $empresa = Empresa::find(Auth::user()->empresa_id);
+        $datosPdf = (new \App\Nomina\Services\AcumuladosNominaPdfService())->preparar(
+            compact('grupo_empleado','movimientos','conceptos','empleados','detalla_empleados',
+                'agrupacion','fecha_desde','fecha_hasta','valores_a_mostrar','documento_nomina')
+            + ['empresa'=>$empresa ? $empresa->descripcion : '']
+        );
+        Cache::put(\App\Nomina\Services\AcumuladosNominaPdfService::cacheKey($reporteId), $datosPdf, 120);
+
 
         return $vista;
     }

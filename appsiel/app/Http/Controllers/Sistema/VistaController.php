@@ -56,6 +56,13 @@ class VistaController extends Controller
             $bytes = (new \App\Contabilidad\Services\BalanceComprobacionPdfService())->generar($contenido, $tam_hoja, $orientacion);
             return response($bytes, 200, ['Content-Type'=>'application/pdf', 'Content-Disposition'=>'inline; filename="balance_de_comprobacion.pdf"']);
         }
+        if (DB::table('sys_reportes')->where('id', $reporte_id)->where('url_form_action', 'nom_listado_acumulados')->exists()) {
+            $datos = Cache::get(\App\Nomina\Services\AcumuladosNominaPdfService::cacheKey($reporte_id));
+            abort_unless($datos, 404, 'Genere nuevamente el reporte de acumulados antes de descargar el PDF.');
+            $bytes = (new \App\Nomina\Services\AcumuladosNominaPdfService())->generar($datos, $tam_hoja, $orientacion);
+            return response($bytes, 200, ['Content-Type'=>'application/pdf',
+                'Content-Disposition'=>'inline; filename="acumulados_nomina.pdf"']);
+        }
         $pdf = App::make('dompdf.wrapper');
 
         $pdf->loadHTML( View::make('core.pdf_documento', [ 'contenido' => Cache::get( 'pdf_reporte_'.$reporte_id ) ] )  )->setPaper($tam_hoja, $orientacion);
