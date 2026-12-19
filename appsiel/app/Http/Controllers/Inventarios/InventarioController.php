@@ -883,6 +883,7 @@ class InventarioController extends TransaccionController
      */
     public function edit( $id )
     {
+        \App\Inventarios\Services\InventoryTransactionPermissions::authorize(InvDocEncabezado::findOrFail($id), 'editar');
         $this->set_variables_globales();
 
         $id_transaccion = $this->transaccion->id;
@@ -906,6 +907,7 @@ class InventarioController extends TransaccionController
         $tabla = '';
 
         $doc_encabezado = app( $this->transaccion->modelo_encabezados_documentos )->find( $id );
+        \App\Inventarios\Services\InventoryTransactionPermissions::authorize($doc_encabezado, 'editar');
 
         $cantidad_filas = count( $doc_encabezado->lineas_registros->toArray() );
 
@@ -969,6 +971,7 @@ class InventarioController extends TransaccionController
 
         // Actualizar datos del encabezado
         $doc_encabezado = InvDocEncabezado::find($id);
+        \App\Inventarios\Services\InventoryTransactionPermissions::authorize($doc_encabezado, 'editar');
 
         $doc_encabezado->fecha = $request->fecha;
         $doc_encabezado->descripcion = $request->descripcion;
@@ -1513,6 +1516,7 @@ class InventarioController extends TransaccionController
         $this->set_variables_globales();
 
         $documento = InvDocEncabezado::find($documento_id);
+        \App\Inventarios\Services\InventoryTransactionPermissions::authorize($documento, 'anular');
 
         if ($documento->estado == 'Facturada')
         {
@@ -1623,6 +1627,7 @@ class InventarioController extends TransaccionController
     {
         $linea_registro = InvDocRegistro::get_un_registro( Input::get('linea_registro_id') );
         $doc_encabezado = InvDocEncabezado::get_registro_impresion($linea_registro->inv_doc_encabezado_id);
+        \App\Inventarios\Services\InventoryTransactionPermissions::authorize($doc_encabezado, 'editar');
 
         // Se debe recuperar el cantidad original del saldo a la fecha de la linea que se está editando
         $saldo_a_la_fecha = InvMovimiento::get_existencia_actual($linea_registro->producto_id, $linea_registro->inv_bodega_id, $doc_encabezado->fecha);
@@ -1643,6 +1648,7 @@ class InventarioController extends TransaccionController
     {
         $linea_registro = InvDocRegistro::find($request->linea_registro_id);
         $doc_encabezado = InvDocEncabezado::find($linea_registro->inv_doc_encabezado_id);
+        \App\Inventarios\Services\InventoryTransactionPermissions::authorize($doc_encabezado, 'editar');
 
         if ($doc_encabezado->estado == 'Facturada') {
             return redirect('inventarios/' . $doc_encabezado->id . '?id=' . Input::get('id') . '&id_modelo=' . Input::get('id_modelo') . '&id_transaccion=' . Input::get('id_transaccion'))->with('mensaje_error', 'Registro NO puede ser modificado. El documento ya ha sido facturado.');

@@ -38,7 +38,9 @@
                     <td style="text-align: right;"> $ {{ number_format( $linea->costo_total, 2, ',', '.') }} </td>
                     <td>
                         @if( !in_array( $doc_encabezado->estado, ['Anulado', 'Facturada'] ) && Input::get('id_transaccion') != 2 )
-                            <button class="btn btn-warning btn-xs btn-detail btn_editar_registro" type="button" title="Modificar" data-linea_registro_id="{{$linea->id}}"><i class="fa fa-btn fa-edit"></i>&nbsp; </button>
+                            @if(\App\Inventarios\Services\InventoryTransactionPermissions::allows(Auth::user(), $doc_encabezado->core_tipo_transaccion_id, 'editar'))
+<button class="btn btn-warning btn-xs btn-detail btn_editar_registro" type="button" title="Modificar" data-linea_registro_id="{{$linea->id}}"><i class="fa fa-btn fa-edit"></i>&nbsp; </button>
+                            @endif
 
                             @include('components.design.ventana_modal',['titulo'=>'Editar registro','texto_mensaje'=>''])
                         @endif

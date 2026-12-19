@@ -34,11 +34,13 @@
     <!-- @ if( in_array($id_transaccion, [1, 2, 3, 4, 27, 28, 35]) ) -->
         @if( !in_array( $doc_encabezado->estado, ['Anulado', 'Facturada'] ) )
 
-            @if( !in_array($id_transaccion, $transaccion_no_editar) )
+            @if( !in_array($id_transaccion, $transaccion_no_editar) && \App\Inventarios\Services\InventoryTransactionPermissions::allows(Auth::user(), $doc_encabezado->core_tipo_transaccion_id, 'editar') )
                 {{ Form::bsBtnEdit2(str_replace('id_fila', $id, 'inventarios/id_fila/edit'.$variables_url ),'Editar') }}
             @endif
             
+            @if(\App\Inventarios\Services\InventoryTransactionPermissions::allows(Auth::user(), $doc_encabezado->core_tipo_transaccion_id, 'anular'))
             <button class="btn-gmail" id="btn_anular" title="Anular"><i class="fa fa-btn fa-close"></i></button>
+            @endif
         @endif
         
         @if( $doc_encabezado->estado == 'Pendiente' && Input::get('id_transaccion') == 35 )
